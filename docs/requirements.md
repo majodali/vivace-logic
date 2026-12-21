@@ -260,3 +260,13 @@ derivations (R10) is not built.
    search does (§9, point 3).
 2. Two claims are the same when they are equal once function values are
    worked out and bound names are set aside (R2).
+
+## 11. As built: a summary view of derivations (2026-12-21)
+
+- `Show.summary` and `Show.verdict_summary`: a derivation folded to its
+  claim, the number of cases gone through, the example or counterexample
+  through nested quantifiers, and its leaves grouped: stated, derived (with
+  the rule), not derivable, and how many were worked out. What it rests on
+  is kept whole (status §4.2). The full derivation is still there for the
+  checker and for a reader who wants each step.
+- A true "for every" over three sorts, 30 lines in full, is 4 lines.

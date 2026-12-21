@@ -303,6 +303,23 @@ let () =
          holds "may confirm" [ c "ana"; c "o1" ];
        ]);
 
+  section "Summaries";
+  List.iter
+    (fun (t, k) ->
+      List.iter
+        (fun (n, v) ->
+          Printf.printf "\nconstraint %S\n%s\n" n (Show.verdict_summary v))
+        (Model.constraints (build t k)))
+    [ (work, checked_by_another); (travel, two_expiries) ];
+  let m = build family family_known in
+  let f = exists "x" person (fun x -> holds "ancestor" [ x; c "d" ]) in
+  (match Model.evaluate m f with
+  | Ok v -> Printf.printf "\n%s\n%s\n" (Show.formula f) (Show.verdict_summary v)
+  | Error fs -> faults fs);
+  (match Model.evaluate m (holds "ancestor" [ c "a"; c "a" ]) with
+  | Ok v -> Printf.printf "\nancestor(a, a)\n%s\n" (Show.verdict_summary v)
+  | Error fs -> faults fs);
+
   section "Checking derivations";
   let m = build travel travel_known in
   let ben_valid = holds "valid for" [ c "ben"; c "tokyo" ] in

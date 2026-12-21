@@ -191,3 +191,78 @@ let answers ?(most = 20) ?(derivations = false) (next : Outcome.answers) =
       | End e -> List.rev (("end: " ^ ending e) :: acc)
   in
   String.concat "\n" (go 0 next [])
+
+(** {1 Summaries}
+
+    A derivation folded down to what it rests on: the claim, how many cases were
+    gone through, and its leaves grouped by kind. Nothing is dropped from what
+    it rests on; only the steps between are left out. *)
+
+let rec cases (d : Outcome.derivation) =
+  match d.because with
+  | Every_instance xs -> List.fold_left (fun n (_, d) -> n + cases d) 0 xs
+  | _ -> 1
+
+let summary ?(indent = "") (d : Outcome.derivation) =
+  let stated = ref [] and derived = ref [] and absent = ref [] in
+  let computed = ref 0 in
+  let add r x = if not (List.mem x !r) then r := !r @ [ x ] in
+  let rec walk (d : Outcome.derivation) =
+    let said = (if d.holds then "" else "not ") ^ formula d.claim in
+    match d.because with
+    | Outcome.Stated _ -> add stated said
+    | By_rule { rule; conditions; _ } ->
+        add derived (Printf.sprintf "%s (rule %S)" said rule);
+        List.iter walk conditions
+    | Computed -> incr computed
+    | Not_derivable -> add absent (formula d.claim)
+    | From_parts ds -> List.iter walk ds
+    | Instance (_, d) -> walk d
+    | Every_instance xs -> List.iter (fun (_, d) -> walk d) xs
+  in
+  walk d;
+  let n = cases d in
+  (* The example, or counterexample, through nested quantifiers. *)
+  let rec chain (d : Outcome.derivation) =
+    match d.because with
+    | Instance (x, d') -> term x :: chain d'
+    | From_parts [ d' ] -> chain d'
+    | _ -> []
+  in
+  let example =
+    match chain d with
+    | [] -> ""
+    | xs ->
+        Printf.sprintf " (%s %s)"
+          (if d.holds then "for example" else "not so for")
+          (String.concat ", " xs)
+  in
+  let line label = function
+    | [] -> []
+    | xs -> [ indent ^ "  " ^ label ^ ": " ^ String.concat "; " xs ]
+  in
+  String.concat "\n"
+    (((indent ^ if d.holds then "true: " else "false: ")
+     ^ formula d.claim
+     ^ (if n > 1 then Printf.sprintf " (so for each of %d cases)" n else "")
+     ^ example)
+     :: line "stated" !stated
+    @ line "derived" !derived
+    @ line "not derivable" !absent
+    @
+    if !computed = 0 then []
+    else [ Printf.sprintf "%s  worked out: %d" indent !computed ])
+
+let verdict_summary = function
+  | Outcome.True a | False a ->
+      let rests =
+        match a.rests_on with
+        | [] -> []
+        | rs ->
+            [ "  resting on: " ^ String.concat "; " (List.map assumption rs) ]
+      in
+      String.concat "\n"
+        ((if a.derivation.holds then "TRUE" else "FALSE")
+        :: summary ~indent:"  " a.derivation
+        :: rests)
+  | v -> verdict v

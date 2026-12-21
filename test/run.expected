@@ -465,6 +465,33 @@ TRUE
   true: finishes(ana, o1) or may confirm(ana, o1)
     true: finishes(ana, o1) (stated)
 
+== Summaries ==
+
+constraint "independent checks"
+TRUE
+  true: for every outcome o: for every person p: for every person q: if (confirms(p, o) and finishes(q, o)) then p != q (so for each of 8 cases)
+    not derivable: confirms(ana, o1); finishes(ben, o1); confirms(ana, o2); confirms(ben, o2)
+    worked out: 1
+  resting on: every true "confirms" is known; every true "finishes" is known; every outcome is listed; every person is listed
+
+constraint "one expiry"
+FALSE
+  false: for every traveller t: for every date d: for every date e: if (expires(t, d) and expires(t, e)) then d = e (not so for ben, 2029-03-01, 2030-01-01)
+    stated: expires(ben, 2029-03-01); expires(ben, 2030-01-01)
+    worked out: 1
+
+for some person x: ancestor(x, d)
+FALSE
+  false: for some person x: ancestor(x, d) (so for each of 4 cases)
+    not derivable: ancestor(a, d); ancestor(b, d); ancestor(c, d); ancestor(d, d)
+  resting on: every true "ancestor" is known; every true "parent" is known; every person is listed
+
+ancestor(a, a)
+TRUE
+  true: ancestor(a, a)
+    stated: parent(a, b); parent(b, c); parent(c, a)
+    derived: ancestor(a, a) (rule "a parent's ancestor"); ancestor(a, c) (rule "a parent's ancestor"); ancestor(a, b) (rule "a parent")
+
 == Checking derivations ==
 as found: confirmed
 for ana instead of ben: refused, at valid for(ana, tokyo): rule "valid for a trip", with these bindings, concludes valid for(ben, tokyo).
