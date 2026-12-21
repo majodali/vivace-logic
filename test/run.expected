@@ -465,6 +465,17 @@ TRUE
   true: finishes(ana, o1) or may confirm(ana, o1)
     true: finishes(ana, o1) (stated)
 
+== Checking derivations ==
+as found: confirmed
+for ana instead of ben: refused, at valid for(ana, tokyo): rule "valid for a trip", with these bindings, concludes valid for(ben, tokyo).
+a fact not stated: refused, at valid for(ben, tokyo): a part shows expires(ben, 2031-01-01) where expires(ben, 2029-03-01) is wanted.
+a comparison the wrong way: refused, at valid for(ben, tokyo): a part shows 2029-03-01 < 2027-04-20 where 2027-04-20 < 2029-03-01 is wanted.
+a condition left out: refused, at valid for(ben, tokyo): rule "valid for a trip" has 3 conditions, and 2 are shown.
+another rule: refused, at valid for(ben, tokyo): there is no rule "valid at home".
+FALSE
+  false: for every person x: unrelated(d, x) (not derivable)
+"not derivable" alone: confirmed, with 1 step taken on trust
+
 == Faults ==
 fault: rule "dig", condition 1: "dig" is not a declared predicate.
 fault: rule "in order", condition 1: only whole numbers and dates are in order, and b is a bed.
@@ -476,3 +487,5 @@ fault: the value of north: "north" is a constructor: it builds a thing of its ow
 
 dug(b)
 fault: the formula: b is free: a formula here says what it is about.
+
+derivations confirmed by the checker: 168, with 41 steps taken on trust
