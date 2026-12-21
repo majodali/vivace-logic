@@ -1,6 +1,11 @@
 (** What comes back, and what it rests on. *)
 
-type limit = Depth | Steps | Answers
+type limit =
+  | Depth
+  | Steps
+  | Answers
+  | Facts  (** derived facts, in working out bottom-up *)
+
 type assumption = Complete_pred of string | Complete_sort of string
 
 type derivation = { claim : Logic.formula; holds : bool; because : reason }

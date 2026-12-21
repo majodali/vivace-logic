@@ -178,6 +178,33 @@ UNKNOWN
 append(a, b, cons(ana, cons(ben, nil)))
 (a query: answers need search, not yet built)
 
+== Found in review ==
+
+for every date d: if seen(a, d) then d < 2028-01-01
+TRUE
+  true: for every date d: if seen(a, d) then d < 2028-01-01 (so for each of 2027-01-01)
+    true: if seen(a, 2027-01-01) then 2027-01-01 < 2028-01-01
+      true: 2027-01-01 < 2028-01-01 (worked out)
+  resting on: every true "recorded" is known; every true "seen" is known
+
+zz(a)
+FALSE
+  false: zz(a) (not derivable)
+  resting on: every true "zz" is known; every person is listed
+
+zz(a)
+FALSE
+  false: zz(a) (not derivable)
+  resting on: every true "zz" is known; every person is listed
+
+finishes(ana, o1) or may confirm(ana, o1)
+CONTRADICTION
+  for:
+    true: may confirm(ana, o1) (stated)
+  against:
+    false: may confirm(ana, o1) (by rule "no one confirms their own work", with p = ana, o = o1)
+      true: finishes(ana, o1) (stated)
+
 == Faults ==
 fault: rule "dig", condition 1: "dig" is not a declared predicate.
 fault: rule "in order", condition 1: only whole numbers and dates are in order, and b is a bed.

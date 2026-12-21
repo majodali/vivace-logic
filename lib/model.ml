@@ -78,11 +78,16 @@ let deriv r = Option.get r.d
 
 (** What reading [p]'s absence as false rests on: that it is complete, and so is
     everything the rules that conclude it read, and every sort they go through
-    thing by thing. *)
+    thing by thing. Open predicates are left out: their absence is never read as
+    false. *)
 let depends m p =
   let rec go seen = function
     | [] -> seen
     | q :: rest when List.mem (O.Complete_pred q) seen -> go seen rest
+    | q :: rest when List.mem q m.known.open_preds ->
+        (* An open predicate is never read as false: where its absence would
+           matter, the result is unknown instead. So nothing rests on it. *)
+        go seen rest
     | q :: rest ->
         let rules =
           List.filter
@@ -141,7 +146,7 @@ let lookup m strict key =
           let p = fst key in
           match Hashtbl.find_opt m.unreadable p with
           | Some why -> unknown [ why ]
-          | None when m.stopped -> unknown [ O.Search_stopped Steps ]
+          | None when m.stopped -> unknown [ O.Search_stopped Facts ]
           | None -> known F (fact_formula key) Not_derivable (depends m p)))
 
 (** The things a quantifier needs to try, when its sort is not listed: those
@@ -166,7 +171,7 @@ let guard_candidates m decisive body =
   in
   List.find_map
     (fun (p, i, pattern) ->
-      if m.stopped then Some (Error (O.Search_stopped Steps))
+      if m.stopped then Some (Error (O.Search_stopped Facts))
       else
         match Hashtbl.find_opt m.unreadable p with
         | Some why -> Some (Error why)
@@ -290,7 +295,7 @@ and quantified m strict f b body decisive =
          else Ok [ O.Complete_sort s ])
   | sort -> (
       match guard_candidates m decisive body with
-      | Some (Ok (p, xs)) -> over xs (Ok [ O.Complete_pred p ])
+      | Some (Ok (p, xs)) -> over xs (Ok (depends m p))
       | Some (Error why) -> unknown [ why ]
       | None -> unknown [ Unlisted_sort sort ])
 
@@ -389,10 +394,13 @@ let edges m =
           | { wanted = true; atom = Holds f } ->
               [ (head, (f.pred, true), true, r) ]
           | { wanted = false; atom = Holds f } ->
-              (head, (f.pred, false), true, r)
-              ::
-              (if List.mem f.pred m.known.open_preds then []
-               else [ (head, (f.pred, true), false, r) ])
+              (* An open predicate's absence is never read as false, so reading
+                 it cannot go round a cycle unsoundly; it must still be worked
+                 out first. *)
+              [
+                (head, (f.pred, false), true, r);
+                (head, (f.pred, true), List.mem f.pred m.known.open_preds, r);
+              ]
           | _ -> [])
         r.given)
     m.theory.rules

@@ -171,6 +171,18 @@ needs, enters as evaluated predicates over known values.
    true. A contradiction is reported when it is asked about, and by
    `Model.contradictions`.
 
+**Corrected in review (2026-12-21).**
+
+- A "for every" or "for some" gone through on a guard's candidates rested only
+  on the guard's predicate. It now rests on everything that predicate's rules
+  read, as "not derivable" does.
+- An open predicate read under "not" had no ordering edge, so the answer
+  depended on the order predicates were declared in. The edge is kept; it is
+  not counted as reading an absence. Open predicates no longer appear among
+  what a result rests on, since their absence is never read as false.
+- The limit on derived facts is reported as such (`Facts`), not as a limit on
+  steps.
+
 **Seen.** A true "for every" over three sorts gives a 30-line derivation
 for eight cases. A summary view will be wanted. The checker of
 derivations (R10) is not built.

@@ -82,6 +82,7 @@ let limit = function
   | Outcome.Depth -> "depth"
   | Steps -> "steps"
   | Answers -> "answers"
+  | Facts -> "derived facts"
 
 let assumption = function
   | Outcome.Complete_pred p -> Printf.sprintf "every true %S is known" p

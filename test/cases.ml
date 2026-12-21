@@ -364,3 +364,57 @@ let broken_known =
   knowing ~things:beds
     ~values:[ { func = "north"; args = []; is = c "south" } ]
     [ stated "dug" [ c "west" ]; stated "dug on" [ c "north"; date 2027 2 30 ] ]
+
+(** {1 Found in review, 2026-12-21} *)
+
+(** A "for every" over dates whose guard is a derived predicate: the answer
+    rests on what the guard's rules read, too. *)
+let sightings =
+  let x = Var (fresh "x" person) and d = Var (fresh "d" (Value Date)) in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = [ const "a" "person"; const "b" "person" ];
+        preds =
+          [
+            pred "recorded" [ person; Value Date ];
+            pred "seen" [ person; Value Date ];
+          ];
+      };
+    rules =
+      [ rule "seen if recorded" "seen" [ x; d ] [ if_ "recorded" [ x; d ] ] ];
+    constraints = [];
+  }
+
+let sightings_known =
+  knowing
+    ~things:[ ("person", [ c "a"; c "b" ]) ]
+    [ stated "recorded" [ c "a"; date 2027 1 1 ] ]
+
+let seen_before =
+  forall "d" (Value Date) (fun d ->
+      Implies (holds "seen" [ c "a"; d ], Atom (Less (d, date 2028 1 1))))
+
+(** An open predicate read under "not": the answer must not depend on the order
+    in which predicates are declared. *)
+let unless_open preds =
+  let x = Var (fresh "x" person) in
+  {
+    signature = { sorts = [ "person" ]; funcs = [ const "a" "person" ]; preds };
+    rules =
+      [
+        rule "aa from base" "aa" [ x ] [ if_ "base" [ x ] ];
+        rule "zz unless aa" "zz" [ x ] [ no (Holds (fact "aa" [ x ])) ];
+      ];
+    constraints = [];
+  }
+
+let unless_preds =
+  [ pred "zz" [ person ]; pred "aa" [ person ]; pred "base" [ person ] ]
+
+let unless_known =
+  knowing
+    ~things:[ ("person", [ c "a" ]) ]
+    ~open_preds:[ "aa" ]
+    [ stated "base" [ c "a" ] ]

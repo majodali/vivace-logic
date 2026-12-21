@@ -93,6 +93,22 @@ let () =
   faults (Check.query lists.signature splits);
   print_endline "(a query: answers need search, not yet built)";
 
+  section "Found in review";
+  ask (build sightings sightings_known) seen_before;
+  List.iter
+    (fun preds ->
+      ask (build (unless_open preds) unless_known) (holds "zz" [ c "a" ]))
+    [ unless_preds; List.rev unless_preds ];
+  (* Open to the maintainer (status.md section 4, point 5): a contradiction in a
+     part that does not decide the whole. *)
+  ask
+    (build work allowed_anyway)
+    (Or
+       [
+         holds "finishes" [ c "ana"; c "o1" ];
+         holds "may confirm" [ c "ana"; c "o1" ];
+       ]);
+
   section "Faults";
   (match Model.build broken broken_known with
   | Ok _ -> print_endline "no faults"
