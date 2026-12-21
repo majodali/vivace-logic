@@ -93,18 +93,66 @@ search, and comes back unknown.
 
 ## 4. Open, awaiting the maintainer's view
 
-The choices made in building, listed in requirements §8 as open to
-correction. The maintainer has not yet commented on them:
+Five choices made in building (requirements §8) wait for a ruling. Each has
+its options, their costs and a recommendation. Until a ruling, the code keeps
+the first option of each, which is what is built.
 
-1. Quantifiers over sorts that are not listed (dates, numbers) are tried
-   only on the candidates of a guard. Without a guard the answer is unknown.
-2. "Not derivable" rests on the completeness of the predicate and of
-   everything its rules read; all are listed.
-3. If the limit on derived facts is reached, no absence anywhere is read
-   as false.
-4. Inside a rule's conditions, a fact that is both true and false counts as
-   true. The contradiction shows only when asked about, or in
-   `Model.contradictions`.
+**4.1 "For every" over a sort that is not listed (dates, numbers).**
+- (a) As built: try only the candidates of a guard (`if expires(t, d) then
+  ...`); without a guard, unknown. Cost: which formulas count as guarded is
+  a rule of the evaluator, not of the model.
+- (b) Make the bound part of the model: a quantifier with a stated range
+  (`for every d such that expires(t, d)`). Cost: a new formula form, in
+  every transformation.
+- (c) Leave it to search: look for a counterexample, `not (for some d: not
+  ...)`. Search does this already. Cost: needs the conditions to bind `d`,
+  which is the guard again.
+
+  *Recommended:* (a) now, with (c) as the cross-check; take (b) up with the
+  notation, where the reader will want to see the bound.
+
+**4.2 What "not derivable" rests on.**
+- (a) As built: the completeness of the predicate and of everything its
+  rules read, all listed. Cost: long lists.
+- (b) The predicate alone, the rest left for a reader to work out. Cost: a
+  result no longer says everything it rests on.
+
+  *Recommended:* (a). The summary view of derivations (step 5.3) can fold
+  the list without dropping it.
+
+**4.3 The limit on derived facts.**
+- (a) As built: once reached, no absence anywhere is read as false. Cost:
+  strata already finished lose answers they had.
+- (b) Strata finished before the limit keep reading absence as false. Cost:
+  a little bookkeeping per stratum.
+
+  *Recommended:* (b), when the limit first matters in a real case. It is
+  only ever more answers, never different ones.
+
+**4.4 A fact both true and false, inside a rule's conditions.**
+- (a) As built: it counts as true; the contradiction shows only when asked
+  about, or in `Model.contradictions`.
+- (b) A conclusion drawn from it carries the contradiction with it: the
+  result says it rests on a contradicted fact.
+- (c) A contradiction anywhere refuses the model. Cost: one bad fact stops
+  every question.
+
+  *Recommended:* (b). Nothing derived from a contradiction should look
+  sound. Cost: a new kind of thing to rest on (`Outcome.assumption`).
+
+**4.5 A contradiction in a part that does not decide the whole.** Found in
+review. `finishes(ana, o1) or may confirm(ana, o1)`: the first part is true,
+the second contradicted, and the whole is reported as a contradiction
+(pinned in `test/run.expected`, "Found in review").
+- (a) As built: any contradiction met while evaluating makes the verdict a
+  contradiction.
+- (b) Only a contradiction in a part that decides the result does; the
+  others are noted with the answer.
+- (c) Contradicted facts are unknown while evaluating a formula.
+
+  *Recommended:* (b), with (4.4 b) for the note. Cost: evaluation records
+  contradictions met instead of raising at the first. Search (lib/search.ml)
+  already answers as in (b), so until the ruling the two differ here.
 
 ## 5. Next steps, in order
 
