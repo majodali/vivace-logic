@@ -234,3 +234,29 @@ derivations (R10) is not built.
 8. Added to the results: the ending `Unsettled`, and the reasons
    `Not_bound` and `Circular`. A yes-or-no question asked of search uses
    `Strategy.default`: depth first, remembering, at most a million steps.
+
+## 10. As built: the checker of derivations (2026-12-21)
+
+- `lib/confirm.ml` (R10): confirms a derivation against the theory and the
+  interpretation, step by step. It reads only `Logic`, `Interpretation` and
+  `Outcome` (and `Show`, for its messages); it shares no code with search or
+  evaluation. A refusal names the claim at fault and says what was wanted.
+- It confirms: a stated fact is stated, true or false as claimed; a rule
+  exists, concludes the claim under the bindings shown, and each of its
+  conditions is shown, under the same bindings; an equality or comparison
+  works out as claimed; each part of "and", "or", "not", "implies", "if and
+  only if" is what that connective needs; an example is an instance of its
+  quantifier; going through every case covers every listed thing.
+- Taken on trust and given back: "not derivable", and "for every" or "for
+  some" gone through on things that are not listed (dates on a guard).
+- `test/run.ml` confirms every derivation that evaluation and search show,
+  and refuses five tampered ones.
+
+**Chosen in building, open to correction.**
+
+1. The checker accepts both shapes the two methods give: evaluation's
+   (`if a then b` true because `a` is false) and search's (because `not a` is
+   true, or `a and b` is). It also accepts "not" moved one step inward, as
+   search does (§9, point 3).
+2. Two claims are the same when they are equal once function values are
+   worked out and bound names are set aside (R2).

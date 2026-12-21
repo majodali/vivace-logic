@@ -22,7 +22,43 @@ let kind = function
 
 (* Search and evaluation are two methods that can answer the same question:
    each answer of one is checked against the other's. *)
+(* Every derivation shown is confirmed by the checker (R10), which shares no
+   code with search or evaluation. Only a refusal is printed; the count is at
+   the end. *)
+let confirmed = ref 0
+let on_trust = ref 0
+
+let confirm m what = function
+  | Ok trusted ->
+      incr confirmed;
+      on_trust := !on_trust + List.length trusted
+  | Error (f : Confirm.fault) ->
+      Printf.printf "checker refuses the %s, at %s: %s\n" what
+        (Show.formula f.at) f.says;
+      ignore m
+
+let check_verdict m what v =
+  confirm m what (Confirm.verdict m.Model.theory m.Model.known v)
+
+let check_answers ?strategy m q =
+  match Search.solve ?strategy m q with
+  | Error _ -> ()
+  | Ok next ->
+      let rec go n next =
+        if n < 20 then
+          match next () with
+          | Outcome.Answer (a, next) ->
+              confirm m "answer" (Confirm.answer m.Model.theory m.Model.known a);
+              go (n + 1) next
+          | End _ -> ()
+      in
+      go 0 next
+
 let cross m f v =
+  check_verdict m "evaluation" v;
+  (match Search.verdict m f with
+  | Ok s -> check_verdict m "search" s
+  | Error _ -> ());
   match Search.verdict m f with
   | Ok s when kind s = kind v -> print_endline "search agrees"
   | Ok s when kind v = "UNKNOWN" ->
@@ -73,7 +109,9 @@ let unify a b =
 let query ?(most = 20) ?derivations ?strategy m q =
   Printf.printf "\n%s\n" (Show.formula q.such_that);
   match Search.solve ?strategy m q with
-  | Ok next -> print_endline (Show.answers ~most ?derivations next)
+  | Ok next ->
+      print_endline (Show.answers ~most ?derivations next);
+      check_answers ?strategy m q
   | Error fs -> faults fs
 
 let strategy ?(remember = false) ?steps ?depth order =
@@ -202,7 +240,9 @@ let () =
   let yes_no strategy f =
     Printf.printf "\n%s\n" (Show.formula f);
     match Search.verdict ~strategy m f with
-    | Ok v -> print_endline (Show.verdict v)
+    | Ok v ->
+        print_endline (Show.verdict v);
+        check_verdict m "search" v
     | Error fs -> faults fs
   in
   yes_no Strategy.default
@@ -263,8 +303,78 @@ let () =
          holds "may confirm" [ c "ana"; c "o1" ];
        ]);
 
+  section "Checking derivations";
+  let m = build travel travel_known in
+  let ben_valid = holds "valid for" [ c "ben"; c "tokyo" ] in
+  let d =
+    match Search.verdict m ben_valid with
+    | Ok (True a) -> a.derivation
+    | _ -> failwith "expected true"
+  in
+  let tamper name (fn : Outcome.derivation -> Outcome.derivation) =
+    match Confirm.derivation m.theory m.known (fn d) with
+    | Ok _ -> Printf.printf "%s: confirmed\n" name
+    | Error f ->
+        Printf.printf "%s: refused, at %s: %s\n" name (Show.formula f.at) f.says
+  in
+  let conditions fn (d : Outcome.derivation) =
+    match d.because with
+    | By_rule r ->
+        { d with because = By_rule { r with conditions = fn r.conditions } }
+    | _ -> d
+  in
+  tamper "as found" Fun.id;
+  tamper "for ana instead of ben" (fun d ->
+      { d with claim = holds "valid for" [ c "ana"; c "tokyo" ] });
+  tamper "a fact not stated"
+    (conditions (function
+      | (p : Outcome.derivation) :: rest ->
+          { p with claim = holds "expires" [ c "ben"; date 2031 1 1 ] } :: rest
+      | [] -> []));
+  tamper "a comparison the wrong way"
+    (conditions (fun ps ->
+         List.map
+           (fun (p : Outcome.derivation) ->
+             match p.claim with
+             | Atom (Less (a, b)) -> { p with claim = Atom (Less (b, a)) }
+             | _ -> p)
+           ps));
+  tamper "a condition left out"
+    (conditions (function _ :: rest -> rest | [] -> []));
+  tamper "another rule" (fun d ->
+      match d.because with
+      | By_rule r ->
+          { d with because = By_rule { r with rule = "valid at home" } }
+      | _ -> d);
+  let m = build family family_known in
+  (match
+     Search.verdict m
+       (forall "x" person (fun x -> holds "unrelated" [ c "d"; x ]))
+   with
+  | Ok v ->
+      print_endline (Show.verdict v);
+      check_verdict m "search" v
+  | Error fs -> faults fs);
+  (match
+     Confirm.derivation m.theory m.known
+       Outcome.
+         {
+           claim = holds "ancestor" [ c "a"; c "d" ];
+           holds = false;
+           because = Not_derivable;
+         }
+   with
+  | Ok trusted ->
+      Printf.printf
+        "\"not derivable\" alone: confirmed, with %d step taken on trust\n"
+        (List.length trusted)
+  | Error f -> print_endline f.says);
+
   section "Faults";
   (match Model.build broken broken_known with
   | Ok _ -> print_endline "no faults"
   | Error fs -> faults fs);
-  ask (build garden garden_known) (holds "dug" [ Var (fresh "b" bed) ])
+  ask (build garden garden_known) (holds "dug" [ Var (fresh "b" bed) ]);
+  Printf.printf
+    "\nderivations confirmed by the checker: %d, with %d steps taken on trust\n"
+    !confirmed !on_trust

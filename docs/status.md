@@ -72,6 +72,7 @@ that further work will validate them.
 | `lib/model.ml` | Evaluation. Facts are worked out bottom-up, by strata, then a closed formula is evaluated to a verdict with its derivation and what it rests on |
 | `lib/unify.ml` | Unification (R6): occurs check, sorts, and why it fails |
 | `lib/search.ml` | Search (R7 to R9): answers to a query one at a time, by resolution over stated facts and rules, under a strategy; tables with `remember`; `Search.verdict` |
+| `lib/confirm.ml` | The checker of derivations (R10), sharing no code with search or evaluation |
 | `lib/show.ml` | Printing formulas, derivations, verdicts and answers for people |
 | `test/cases.ml` | The six acceptance cases of requirements §5, plus a broken theory |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
