@@ -73,8 +73,9 @@ that further work will validate them.
 | `lib/unify.ml` | Unification (R6): occurs check, sorts, and why it fails |
 | `lib/search.ml` | Search (R7 to R9): answers to a query one at a time, by resolution over stated facts and rules, under a strategy; tables with `remember`; `Search.verdict` |
 | `lib/confirm.ml` | The checker of derivations (R10), sharing no code with search or evaluation |
+| `lib/transform.ml` | Transformations (R12 to R14), each stating what it preserves: simplification, negation normal form, prenex form, Skolemization, clause form, recognizing rules |
 | `lib/show.ml` | Printing formulas, derivations, verdicts and answers for people |
-| `test/cases.ml` | The six acceptance cases of requirements §5, plus a broken theory |
+| `test/cases.ml` | The six acceptance cases of requirements §5, a broken theory, and cases found in review |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
 
 How evaluation works (`lib/model.ml`):
@@ -162,39 +163,29 @@ the second contradicted, and the whole is reported as a contradiction
 
 ## 5. Next steps, in order
 
-1. **Unification and search** (R6 to R9). The maintainer was asked whether
-   to start on these. They are what queries with variables and the append
-   case need.
-   - Unification of terms with the occurs check, respecting sorts. A failure
-     says why (a clash of constructors, a variable inside itself, sorts).
-     Function-role symbols do not unify by structure; they are evaluated,
-     or the condition is left unknown.
-   - Resolution over rules for a `Logic.query`, driven by a
-     `Strategy.t`, giving `Outcome.answers` one at a time.
-     Answers may keep variables.
-   - `remember`: tabling, so that a goal met again inside itself (the
-     ancestor cycle) ends, and a search can cover everything.
-   - Only a search that covered everything may give "false" (R9), and then
-     only where knowledge is complete (L7). One stopped by a limit says so.
-   - A negative condition is tried only once its variables are bound. Stated
-     facts and the bottom-up model of `lib/model.ml` should be usable as
-     the base the search reads.
-   - Acceptance: append run in every direction (`Cases.splits` gives the
-     three splits of [ana, ben]); ancestors with depth-first, breadth-first
-     and `remember`; search and evaluation agreeing on the other cases
-     (Vivace's charter asks for cross-checks where two methods can answer).
-2. **The derivation checker** (R10). A small checker, sharing no code with
-   the search, that confirms a derivation against the theory and
-   interpretation. "Not derivable" is the one step it cannot confirm alone.
-3. **A summary view of derivations.** A true "for every" over three sorts
-   gives about 30 lines for eight cases.
-4. **Transformations** (R12 to R14): simplification, negation normal form,
-   prenex form, Skolemization, clause form, recognizing rules. Each states
-   what it preserves: evaluation, equivalence or satisfiability. Types for
-   a transformation are not drafted.
-5. Later: a written notation (with a round-trip property test, R3), a
-   general prover for full first-order formulas, arithmetic, external
-   solvers.
+Done on 2026-12-21: the review fixes, unification and search (R6 to R9),
+the checker of derivations (R10), a summary view, and the basic
+transformations (R12 to R14). Requirements §9 to §12 say how each was built
+and what was chosen; all of it is open to correction.
+
+1. **Rulings on §4.** Five points. 4.4 and 4.5 change what evaluation
+   gives; the others only confirm what is built.
+2. **Property tests.** Random formulas over the acceptance signatures:
+   evaluation kept by simplification and negation normal form; search and
+   evaluation agreeing wherever evaluation decides; every derivation
+   confirmed by the checker; unification giving a unifier that makes both
+   sides equal. Needs a generator; QCheck would be the first dependency
+   beyond OCaml and dune, so it is a maintainer's call.
+3. **A written notation** (R3), with the round-trip property test. The
+   notation is the maintainer's to rule on; options would come first.
+4. **Search, second pass.** Tables that give answers before they are
+   complete; the depth limit under `remember`; contradictions noted with an
+   answer (§4.5 b) instead of only for closed atomic questions.
+5. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
+   realistic interpretation, as acceptance cases.
+6. Later: a general prover for full first-order formulas, arithmetic,
+   external solvers, rewrite rules as models (waits on
+   `vivace-transformations`, L5).
 
 ## 6. Known limitations
 
@@ -202,9 +193,16 @@ the second contradicted, and the whole is reported as a contradiction
 - Each list sort is declared separately; there are no parametric sorts.
 - A constraint is only checked; nothing is derived from it.
 - Rules whose conditions use a function symbol, or that have variables of a
-  sort not listed and not bound by a fact, are not worked out bottom-up.
+  sort not listed and not bound by a fact, are not worked out bottom-up;
+  search answers them.
+- With `remember`, search fills every table before its first answer, so a
+  query with infinitely many answers runs to its step limit.
+- A rule with a "not" condition has no clause it can be read back from.
 - Contradictions within rule conditions are not raised (§4, point 4).
 - No property tests yet; the project has no dependency beyond OCaml and dune.
+- `dune build` also runs the tests (the pinned output is part of the
+  default target). Use `dune test`, then `dune promote` after reading the
+  diff.
 
 ## 7. Environment
 

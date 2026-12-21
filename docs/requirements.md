@@ -270,3 +270,44 @@ derivations (R10) is not built.
   is kept whole (status §4.2). The full derivation is still there for the
   checker and for a reader who wants each step.
 - A true "for every" over three sorts, 30 lines in full, is 4 lines.
+
+## 12. As built: transformations (2026-12-21)
+
+- `lib/transform.ml` (R12 to R14). Each transformation is a value: a name,
+  what it preserves, the conditions it needs, and the function itself, so
+  that one can be passed, composed (`>>`, which keeps the weaker
+  preservation and both sets of conditions) and later stated as a model.
+  Substitution (R12) is `Logic.substitute`.
+
+| Transformation | Preserves | Provided |
+|---|---|---|
+| simplification | evaluation | |
+| negation normal form | evaluation | |
+| prenex form | equivalence | in negation normal form; no sort it goes through is empty |
+| Skolemization | satisfiability | in prenex form |
+| clause form | satisfiability | no sort it goes through is empty |
+| recognizing a rule | equivalence, of the rule read as a formula | |
+
+- `Transform.rule_formula` gives a rule as a formula (L2); a clause is read
+  back as a rule only where that has one reading.
+- `test/run.ml` evaluates six formulas before and after simplification,
+  negation normal form and prenex form, against every interpretation of
+  their case: evaluation is kept in each.
+
+**Chosen in building, open to correction.**
+
+1. Evaluation reads a guard for "for every" over a sort that is not listed
+   from `not p(x) or ...` as well as from `if p(x) then ...` (§8, point 2), so
+   that negation normal form keeps evaluation. Simplification keeps any
+   implication whose guard is not constant, for the same reason.
+2. Simplification removes only what holds in three-valued logic: "true" in
+   an "and", "false" in an "or", repeats, double "not". It does not turn
+   `p or not p` into true, which keeps equivalence but not evaluation.
+3. A Skolem function is a `Function` with no values given, named for the
+   variable it replaces (`some p 2`). Evaluating a formula that uses one
+   gives unknown.
+4. Recognizing a rule refuses three kinds of clause, each with its reason:
+   one concluding an equality (the "at most one" case, H7), one with no
+   positive part (a constraint: which part would be the conclusion is not
+   chosen in silence), and one with several positive parts, which is what a
+   rule with a "not" condition becomes.

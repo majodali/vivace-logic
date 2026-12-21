@@ -150,15 +150,23 @@ let lookup m strict key =
           | None -> known F (fact_formula key) Not_derivable (depends m p)))
 
 (** The things a quantifier needs to try, when its sort is not listed: those
-    that the guard of an implication (for every) or a conjunct (for some) could
-    be true of. Outside them the guard is false, by completeness. *)
+    that the guard of an implication or a negated disjunct (for every), or a
+    conjunct (for some), could be true of. Outside them the guard is false, by
+    completeness. *)
 let guard_candidates m decisive body =
   let rec guards d f =
     match (decisive, f) with
     | F, Forall (_, g) -> guards (d + 1) g
     | F, Implies (g, _) -> conjuncts d g
+    | F, (Or _ as g) | F, (Not (Atom (Holds _)) as g) -> negated d g
     | T, Exists (_, g) -> guards (d + 1) g
     | T, (And _ as g) -> conjuncts d g
+    | _ -> []
+  (* "not p(x) or ...": outside what p holds of, true by completeness, as an
+     implication's guard is. *)
+  and negated d = function
+    | Not (Atom (Holds _) as a) -> conjuncts d a
+    | Or gs -> List.concat_map (negated d) gs
     | _ -> []
   and conjuncts d = function
     | And gs -> List.concat_map (conjuncts d) gs

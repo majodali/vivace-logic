@@ -320,6 +320,107 @@ let () =
   | Ok v -> Printf.printf "\nancestor(a, a)\n%s\n" (Show.verdict_summary v)
   | Error fs -> faults fs);
 
+  section "Transformations";
+  let evaluations theory knowns f =
+    List.map
+      (fun k ->
+        match Model.evaluate (build theory k) f with
+        | Ok v -> kind v
+        | Error fs ->
+            faults fs;
+            "FAULT")
+      knowns
+  in
+  let keeps (tr : (formula, formula) Transform.t) theory knowns f =
+    let g = tr.apply f in
+    let before = evaluations theory knowns f
+    and after = evaluations theory knowns g in
+    Printf.printf "  %s: %s\n    evaluation %s\n" tr.name (Show.formula g)
+      (if before = after then "kept: " ^ String.concat ", " before
+       else
+         "differs: " ^ String.concat ", " before ^ " became "
+         ^ String.concat ", " after)
+  in
+  let prenex = Transform.(negation_normal_form >> prenex_form) in
+  List.iter
+    (fun (theory, knowns, f) ->
+      Printf.printf "\n%s\n" (Show.formula f);
+      List.iter
+        (fun tr -> keeps tr theory knowns f)
+        [ Transform.simplification; Transform.negation_normal_form; prenex ])
+    [
+      (garden, [ garden_known; garden_dug ], every_bed "b");
+      (work, [ own_work; checked_by_another ], independent);
+      (travel, [ travel_known; two_expiries; expiries_open ], at_most_one);
+      (sightings, [ sightings_known ], seen_before);
+      ( garden,
+        [ garden_known; garden_dug ],
+        Not
+          (Iff
+             ( And [ holds "dug" [ c "north" ]; And [] ],
+               Not (Not (holds "sown" [ c "north" ])) )) );
+      ( family,
+        [ family_known ],
+        Implies
+          ( exists "x" person (fun x -> holds "ancestor" [ x; c "d" ]),
+            forall "y" person (fun y -> holds "unrelated" [ y; c "d" ]) ) );
+    ];
+  Printf.printf "\n%s preserves %s, provided %s\n" prenex.name
+    (Transform.show_preserves prenex.preserves)
+    (String.concat "; " prenex.provided);
+
+  let clause_form sg f =
+    Printf.printf "\n%s\n" (Show.formula f);
+    let sg', cs = Transform.clause_form.apply (sg, f) in
+    List.iter
+      (fun (fn : func) ->
+        if not (List.memq fn sg.funcs) then
+          match fn.takes with
+          | [] ->
+              Printf.printf "  new: %s, a %s\n" fn.fname (Show.sort fn.gives)
+          | ts ->
+              Printf.printf "  new: %s, from %s to %s\n" fn.fname
+                (String.concat " and " (List.map Show.sort ts))
+                (Show.sort fn.gives))
+      sg'.funcs;
+    List.iteri
+      (fun i cl ->
+        Printf.printf "  clause: %s\n" (Transform.show_clause cl);
+        match
+          Transform.rule_of_clause (Printf.sprintf "clause %d" (i + 1)) cl
+        with
+        | Ok r -> Printf.printf "    a rule: %s\n" (Show.rule r)
+        | Error why -> Printf.printf "    not a rule: %s\n" why)
+      cs;
+    (sg', cs)
+  in
+  ignore (clause_form work.signature independent);
+  ignore (clause_form travel.signature at_most_one);
+  ignore (clause_form garden.signature (Not (every_bed "b")));
+  ignore
+    (clause_form work.signature
+       (forall "o" outcome (fun o ->
+            exists "p" person (fun p -> holds "finishes" [ p; o ]))));
+  Printf.printf "\n%s preserves %s\n" Transform.clause_form.name
+    (Transform.show_preserves Transform.clause_form.preserves);
+  print_endline "\nrules, as formulas and back:";
+  List.iter
+    (fun (r : rule) ->
+      let f = Transform.rule_formula r in
+      let _, cs = Transform.clause_form.apply (family.signature, f) in
+      let back =
+        List.map
+          (fun cl ->
+            match Transform.rule_of_clause r.rule_name cl with
+            | Ok r' -> Show.rule r'
+            | Error why -> why)
+          cs
+      in
+      Printf.printf "  %s\n    %s\n    %s\n" (Show.rule r) (Show.formula f)
+        (if back = [ Show.rule r ] then "back the same"
+         else "back as: " ^ String.concat "; " back))
+    family.rules;
+
   section "Checking derivations";
   let m = build travel travel_known in
   let ben_valid = holds "valid for" [ c "ben"; c "tokyo" ] in

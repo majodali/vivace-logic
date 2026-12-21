@@ -492,6 +492,89 @@ TRUE
     stated: parent(a, b); parent(b, c); parent(c, a)
     derived: ancestor(a, a) (rule "a parent's ancestor"); ancestor(a, c) (rule "a parent's ancestor"); ancestor(a, b) (rule "a parent")
 
+== Transformations ==
+
+for every bed b: dug(b) and sown(b)
+  simplification: for every bed b: dug(b) and sown(b)
+    evaluation kept: FALSE, UNKNOWN
+  negation normal form: for every bed b: dug(b) and sown(b)
+    evaluation kept: FALSE, UNKNOWN
+  negation normal form, then prenex form: for every bed b: dug(b) and sown(b)
+    evaluation kept: FALSE, UNKNOWN
+
+for every outcome o: for every person p: for every person q: if (confirms(p, o) and finishes(q, o)) then p != q
+  simplification: for every outcome o: for every person p: for every person q: if (confirms(p, o) and finishes(q, o)) then p != q
+    evaluation kept: FALSE, TRUE
+  negation normal form: for every outcome o: for every person p: for every person q: (not confirms(p, o) or not finishes(q, o)) or p != q
+    evaluation kept: FALSE, TRUE
+  negation normal form, then prenex form: for every outcome o: for every person p: for every person q: (not confirms(p, o) or not finishes(q, o)) or p != q
+    evaluation kept: FALSE, TRUE
+
+for every traveller t: for every date d: for every date e: if (expires(t, d) and expires(t, e)) then d = e
+  simplification: for every traveller t: for every date d: for every date e: if (expires(t, d) and expires(t, e)) then d = e
+    evaluation kept: TRUE, FALSE, UNKNOWN
+  negation normal form: for every traveller t: for every date d: for every date e: (not expires(t, d) or not expires(t, e)) or d = e
+    evaluation kept: TRUE, FALSE, UNKNOWN
+  negation normal form, then prenex form: for every traveller t: for every date d: for every date e: (not expires(t, d) or not expires(t, e)) or d = e
+    evaluation kept: TRUE, FALSE, UNKNOWN
+
+for every date d: if seen(a, d) then d < 2028-01-01
+  simplification: for every date d: if seen(a, d) then d < 2028-01-01
+    evaluation kept: TRUE
+  negation normal form: for every date d: not seen(a, d) or d < 2028-01-01
+    evaluation kept: TRUE
+  negation normal form, then prenex form: for every date d: not seen(a, d) or d < 2028-01-01
+    evaluation kept: TRUE
+
+not ((dug(north) and (true)) if and only if not not sown(north))
+  simplification: not (dug(north) if and only if sown(north))
+    evaluation kept: FALSE, FALSE
+  negation normal form: ((dug(north) and (true)) and not sown(north)) or ((not dug(north) or (false)) and sown(north))
+    evaluation kept: FALSE, FALSE
+  negation normal form, then prenex form: ((dug(north) and (true)) and not sown(north)) or ((not dug(north) or (false)) and sown(north))
+    evaluation kept: FALSE, FALSE
+
+if (for some person x: ancestor(x, d)) then (for every person y: unrelated(y, d))
+  simplification: if (for some person x: ancestor(x, d)) then (for every person y: unrelated(y, d))
+    evaluation kept: TRUE
+  negation normal form: (for every person x: not ancestor(x, d)) or (for every person y: unrelated(y, d))
+    evaluation kept: TRUE
+  negation normal form, then prenex form: for every person x: for every person y: not ancestor(x, d) or unrelated(y, d)
+    evaluation kept: TRUE
+
+negation normal form, then prenex form preserves logical equivalence, provided every sort it goes through has at least one thing; the formula is in negation normal form
+
+for every outcome o: for every person p: for every person q: if (confirms(p, o) and finishes(q, o)) then p != q
+  clause: not confirms(p, o) or not finishes(q, o) or p != q
+    not a rule: no part of it is positive: it is a constraint. Read as a rule concluding "not", any one of its parts could be the conclusion, and none is chosen in silence.
+
+for every traveller t: for every date d: for every date e: if (expires(t, d) and expires(t, e)) then d = e
+  clause: not expires(t, d) or not expires(t, e) or d = e
+    not a rule: it concludes an equality or a comparison, and a rule concludes only a fact (H7).
+
+not (for every bed b: dug(b) and sown(b))
+  new: some b 1, a bed
+  clause: not dug(some b 1) or not sown(some b 1)
+    not a rule: no part of it is positive: it is a constraint. Read as a rule concluding "not", any one of its parts could be the conclusion, and none is chosen in silence.
+
+for every outcome o: for some person p: finishes(p, o)
+  new: some p 2, from outcome to person
+  clause: finishes(some p 2(o), o)
+    a rule: finishes(some p 2(o), o)
+
+clause form preserves satisfiability only
+
+rules, as formulas and back:
+  ancestor(x, z) if parent(x, z)
+    for every person x: for every person z: if parent(x, z) then ancestor(x, z)
+    back the same
+  ancestor(x, z) if ancestor(x, y) and parent(y, z)
+    for every person x: for every person z: for every person y: if (ancestor(x, y) and parent(y, z)) then ancestor(x, z)
+    back the same
+  unrelated(x, y) if not ancestor(x, y) and x != y
+    for every person x: for every person y: if (not ancestor(x, y) and x != y) then unrelated(x, y)
+    back as: more than one part of it is positive, so it is not a rule. A rule whose conditions read an absence ("not ...") becomes such a clause, and cannot be read back without choosing which part is its conclusion.
+
 == Checking derivations ==
 as found: confirmed
 for ana instead of ben: refused, at valid for(ana, tokyo): rule "valid for a trip", with these bindings, concludes valid for(ben, tokyo).
