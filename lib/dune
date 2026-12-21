@@ -1,0 +1,3 @@
+(library
+ (name vivace_logic)
+ (public_name vivace_logic))

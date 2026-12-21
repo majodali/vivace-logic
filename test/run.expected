@@ -1,0 +1,191 @@
+for every bed x: for some bed x': beside(x, x')
+
+== Every bed is dug and sown ==
+
+constraint "every bed is ready"
+FALSE
+  false: for every bed b: dug(b) and sown(b) (not so for south)
+    false: dug(south) and sown(south)
+      false: dug(south) (not derivable)
+  resting on: every true "dug" is known
+
+constraint "every bed is ready"
+UNKNOWN
+  "sown" is open: what is not stated or derived of it is not known
+
+== The confirmer is not the finisher ==
+
+constraint "independent checks"
+FALSE
+  false: for every outcome o: for every person p: for every person q: if (confirms(p, o) and finishes(q, o)) then p != q (not so for o1)
+    false: for every person p: for every person q: if (confirms(p, o1) and finishes(q, o1)) then p != q (not so for ana)
+      false: for every person q: if (confirms(ana, o1) and finishes(q, o1)) then ana != q (not so for ana)
+        false: if (confirms(ana, o1) and finishes(ana, o1)) then ana != ana
+          true: confirms(ana, o1) and finishes(ana, o1)
+            true: confirms(ana, o1) (stated)
+            true: finishes(ana, o1) (stated)
+          false: ana != ana
+            true: ana = ana (worked out)
+
+may confirm(ana, o1)
+FALSE
+  false: may confirm(ana, o1) (by rule "no one confirms their own work", with p = ana, o = o1)
+    true: finishes(ana, o1) (stated)
+
+may confirm(ben, o1)
+FALSE
+  false: may confirm(ben, o1) (not derivable)
+  resting on: every true "may confirm" is known
+
+finisher of(o1) = ana
+TRUE
+  true: finisher of(o1) = ana (worked out)
+
+finisher of(o2) = ana
+UNKNOWN
+  the value of finisher of(o2) is not given
+
+constraint "independent checks"
+TRUE
+  true: for every outcome o: for every person p: for every person q: if (confirms(p, o) and finishes(q, o)) then p != q (so for each of o1, o2)
+    true: for every person p: for every person q: if (confirms(p, o1) and finishes(q, o1)) then p != q (so for each of ana, ben)
+      true: for every person q: if (confirms(ana, o1) and finishes(q, o1)) then ana != q (so for each of ana, ben)
+        true: if (confirms(ana, o1) and finishes(ana, o1)) then ana != ana
+          false: confirms(ana, o1) and finishes(ana, o1)
+            false: confirms(ana, o1) (not derivable)
+        true: if (confirms(ana, o1) and finishes(ben, o1)) then ana != ben
+          false: confirms(ana, o1) and finishes(ben, o1)
+            false: confirms(ana, o1) (not derivable)
+      true: for every person q: if (confirms(ben, o1) and finishes(q, o1)) then ben != q (so for each of ana, ben)
+        true: if (confirms(ben, o1) and finishes(ana, o1)) then ben != ana
+          true: ben != ana
+            false: ben = ana (worked out)
+        true: if (confirms(ben, o1) and finishes(ben, o1)) then ben != ben
+          false: confirms(ben, o1) and finishes(ben, o1)
+            false: finishes(ben, o1) (not derivable)
+    true: for every person p: for every person q: if (confirms(p, o2) and finishes(q, o2)) then p != q (so for each of ana, ben)
+      true: for every person q: if (confirms(ana, o2) and finishes(q, o2)) then ana != q (so for each of ana, ben)
+        true: if (confirms(ana, o2) and finishes(ana, o2)) then ana != ana
+          false: confirms(ana, o2) and finishes(ana, o2)
+            false: confirms(ana, o2) (not derivable)
+        true: if (confirms(ana, o2) and finishes(ben, o2)) then ana != ben
+          false: confirms(ana, o2) and finishes(ben, o2)
+            false: confirms(ana, o2) (not derivable)
+      true: for every person q: if (confirms(ben, o2) and finishes(q, o2)) then ben != q (so for each of ana, ben)
+        true: if (confirms(ben, o2) and finishes(ana, o2)) then ben != ana
+          false: confirms(ben, o2) and finishes(ana, o2)
+            false: confirms(ben, o2) (not derivable)
+        true: if (confirms(ben, o2) and finishes(ben, o2)) then ben != ben
+          false: confirms(ben, o2) and finishes(ben, o2)
+            false: confirms(ben, o2) (not derivable)
+  resting on: every true "confirms" is known; every true "finishes" is known; every outcome is listed; every person is listed
+
+may confirm(ana, o1)
+CONTRADICTION
+  for:
+    true: may confirm(ana, o1) (stated)
+  against:
+    false: may confirm(ana, o1) (by rule "no one confirms their own work", with p = ana, o = o1)
+      true: finishes(ana, o1) (stated)
+
+contradictions: 1
+
+== At most one value; valid for a trip ==
+
+constraint "one expiry"
+TRUE
+  true: for every traveller t: for every date d: for every date e: if (expires(t, d) and expires(t, e)) then d = e (so for each of ana, ben)
+    true: for every date d: for every date e: if (expires(ana, d) and expires(ana, e)) then d = e (there is nothing to go through)
+    true: for every date d: for every date e: if (expires(ben, d) and expires(ben, e)) then d = e (so for each of 2029-03-01)
+      true: for every date e: if (expires(ben, 2029-03-01) and expires(ben, e)) then 2029-03-01 = e (so for each of 2029-03-01)
+        true: if (expires(ben, 2029-03-01) and expires(ben, 2029-03-01)) then 2029-03-01 = 2029-03-01
+          true: 2029-03-01 = 2029-03-01 (worked out)
+  resting on: every true "expires" is known; every traveller is listed
+
+valid for(ben, tokyo)
+TRUE
+  true: valid for(ben, tokyo) (by rule "valid for a trip", with t = ben, expiry = 2029-03-01, trip = tokyo, return = 2027-04-20)
+    true: expires(ben, 2029-03-01) (stated)
+    true: returns(tokyo, 2027-04-20) (stated)
+    true: 2027-04-20 < 2029-03-01 (worked out)
+
+valid for(ana, tokyo)
+FALSE
+  false: valid for(ana, tokyo) (not derivable)
+  resting on: every true "expires" is known; every true "returns" is known; every true "valid for" is known
+
+constraint "one expiry"
+FALSE
+  false: for every traveller t: for every date d: for every date e: if (expires(t, d) and expires(t, e)) then d = e (not so for ben)
+    false: for every date d: for every date e: if (expires(ben, d) and expires(ben, e)) then d = e (not so for 2029-03-01)
+      false: for every date e: if (expires(ben, 2029-03-01) and expires(ben, e)) then 2029-03-01 = e (not so for 2030-01-01)
+        false: if (expires(ben, 2029-03-01) and expires(ben, 2030-01-01)) then 2029-03-01 = 2030-01-01
+          true: expires(ben, 2029-03-01) and expires(ben, 2030-01-01)
+            true: expires(ben, 2029-03-01) (stated)
+            true: expires(ben, 2030-01-01) (stated)
+          false: 2029-03-01 = 2030-01-01 (worked out)
+
+constraint "one expiry"
+UNKNOWN
+  "expires" is open: what is not stated or derived of it is not known
+
+valid for(ana, tokyo)
+UNKNOWN
+  "expires" is open: what is not stated or derived of it is not known
+
+== Ancestors, with a cycle ==
+
+ancestor(a, a)
+TRUE
+  true: ancestor(a, a) (by rule "a parent's ancestor", with x = a, y = c, z = a)
+    true: ancestor(a, c) (by rule "a parent's ancestor", with x = a, y = b, z = c)
+      true: ancestor(a, b) (by rule "a parent", with x = a, z = b)
+        true: parent(a, b) (stated)
+      true: parent(b, c) (stated)
+    true: parent(c, a) (stated)
+
+ancestor(a, d)
+FALSE
+  false: ancestor(a, d) (not derivable)
+  resting on: every true "ancestor" is known; every true "parent" is known
+
+unrelated(d, a)
+TRUE
+  true: unrelated(d, a) (by rule "unrelated", with x = d, y = a)
+    true: not ancestor(d, a)
+      false: ancestor(d, a) (not derivable)
+    true: d != a
+      false: d = a (worked out)
+  resting on: every true "ancestor" is known; every true "parent" is known
+
+for some person x: ancestor(x, d)
+FALSE
+  false: for some person x: ancestor(x, d) (so for each of a, b, c, d)
+    false: ancestor(a, d) (not derivable)
+    false: ancestor(b, d) (not derivable)
+    false: ancestor(c, d) (not derivable)
+    false: ancestor(d, d) (not derivable)
+  resting on: every true "ancestor" is known; every true "parent" is known; every person is listed
+
+fault: rule "contrary": "contrary" is concluded where "contrary" itself is not derivable. What is not derived cannot be read as false while it is still being worked out. Mark "contrary" open, or break the cycle.
+
+== Appending lists ==
+
+append(cons(ana, nil), cons(ben, nil), cons(ana, cons(ben, nil)))
+UNKNOWN
+  rule "nothing before" cannot be worked out from facts alone
+
+append(a, b, cons(ana, cons(ben, nil)))
+(a query: answers need search, not yet built)
+
+== Faults ==
+fault: rule "dig", condition 1: "dig" is not a declared predicate.
+fault: rule "in order", condition 1: only whole numbers and dates are in order, and b is a bed.
+fault: rule "wrong sort", condition 1: south is a bed, where "dug on" takes a date (place 2).
+fault: constraint "free": b is free: a formula here says what it is about.
+fault: the stated fact dug(west): west is not listed as a bed.
+fault: the stated fact dug on(north, 2027-02-30): 2027-02-30 is not a date.
+fault: the value of north: "north" is a constructor: it builds a thing of its own and has no other value.
+
+dug(b)
+fault: the formula: b is free: a formula here says what it is about.

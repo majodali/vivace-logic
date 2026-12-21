@@ -1,0 +1,30 @@
+# vivace-logic: session notes
+
+Read `docs/status.md` first. It says what this project is, what is built,
+what is open and what is next. `docs/requirements.md` holds the
+requirements; `docs/decisions.md` the maintainer's rulings.
+
+## Commands
+
+```bash
+eval $(opam env --switch=5.3.0)   # if dune is not on the PATH
+dune build
+dune test                         # the acceptance cases, output pinned
+dune fmt                          # format; run before committing
+dune promote                      # accept a changed output, after reading the diff
+```
+
+## Rules of thumb
+
+- Decisions of goal, scope, semantics or notation are the maintainer's.
+  Put the options, their costs and a recommendation; log the ruling in
+  `docs/decisions.md` (numbered L1, L2, ...).
+- Choices made while building go in the "as built" part of
+  `docs/requirements.md`, marked open to correction.
+- A requirement and its code change together.
+- Expected output of every case is pinned in `test/run.expected`. When it
+  changes on purpose, read the diff before promoting.
+- Messages are written for the modeller: they name the element at fault, in
+  its own words, and say what would repair it where that is known.
+- Vivace (`majodali/vivace`) is the source of test cases and practice, not a
+  dependency (L6).

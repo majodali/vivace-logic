@@ -1,0 +1,366 @@
+(** The acceptance cases of docs/requirements.md §5. *)
+
+open Vivace_logic
+open Logic
+
+let named s = Named s
+
+let const ?(role = Constructor) name sort =
+  { fname = name; takes = []; gives = named sort; role }
+
+let pred pname over = { pname; over }
+let c name = Apply (name, [])
+let fact pred args = { pred; args }
+let holds pred args = Atom (Holds (fact pred args))
+let yes atom = { wanted = true; atom }
+let no atom = { wanted = false; atom }
+let if_ pred args = yes (Holds (fact pred args))
+
+let rule ?(positive = true) rule_name pred args given =
+  { rule_name; conclude = { positive; about = fact pred args }; given }
+
+let stated ?(positive = true) pred args =
+  Interpretation.{ fact = { positive; about = fact pred args }; source = None }
+
+let date year month day = Literal (Date_value { year; month; day })
+
+let knowing ?(things = []) ?(values = []) ?(open_sorts = []) ?(open_preds = [])
+    facts =
+  Interpretation.{ things; facts; values; open_sorts; open_preds }
+
+(** {1 Every bed is dug and sown} *)
+
+let bed = named "bed"
+
+let every_bed x =
+  forall x bed (fun b -> And [ holds "dug" [ b ]; holds "sown" [ b ] ])
+
+let garden =
+  {
+    signature =
+      {
+        sorts = [ "bed" ];
+        funcs = [ const "north" "bed"; const "south" "bed" ];
+        preds = [ pred "dug" [ bed ]; pred "sown" [ bed ] ];
+      };
+    rules = [];
+    constraints =
+      [ { constraint_name = "every bed is ready"; must_hold = every_bed "b" } ];
+  }
+
+let beds = [ ("bed", [ c "north"; c "south" ]) ]
+
+let garden_known =
+  knowing ~things:beds ~open_preds:[ "sown" ]
+    [ stated "dug" [ c "north" ]; stated "sown" [ c "north" ] ]
+
+let garden_dug =
+  knowing ~things:beds ~open_preds:[ "sown" ]
+    [
+      stated "dug" [ c "north" ];
+      stated "dug" [ c "south" ];
+      stated "sown" [ c "north" ];
+    ]
+
+(** What the first must give, written out by hand when the types were drafted.
+*)
+let garden_verdict =
+  let dug b = holds "dug" [ c b ] and sown b = holds "sown" [ c b ] in
+  let not_dug =
+    Outcome.{ claim = dug "south"; holds = false; because = Not_derivable }
+  in
+  let ready = And [ dug "south"; sown "south" ] in
+  Outcome.(
+    False
+      {
+        bindings = [];
+        derivation =
+          {
+            claim = every_bed "b";
+            holds = false;
+            because =
+              Instance
+                ( c "south",
+                  {
+                    claim = ready;
+                    holds = false;
+                    because = From_parts [ not_dug ];
+                  } );
+          };
+        rests_on = [ Complete_pred "dug" ];
+      })
+
+(** {1 The confirmer of an outcome is not its finisher} *)
+
+let person = named "person"
+let outcome = named "outcome"
+
+let independent =
+  forall "o" outcome (fun o ->
+      forall "p" person (fun p ->
+          forall "q" person (fun q ->
+              Implies
+                ( And [ holds "confirms" [ p; o ]; holds "finishes" [ q; o ] ],
+                  Not (Atom (Equal (p, q))) ))))
+
+let may_not_confirm =
+  let p = Var (fresh "p" person) and o = Var (fresh "o" outcome) in
+  rule ~positive:false "no one confirms their own work" "may confirm" [ p; o ]
+    [ if_ "finishes" [ p; o ] ]
+
+let work =
+  {
+    signature =
+      {
+        sorts = [ "person"; "outcome" ];
+        funcs =
+          [
+            const "ana" "person";
+            const "ben" "person";
+            const "o1" "outcome";
+            const "o2" "outcome";
+            {
+              fname = "finisher of";
+              takes = [ outcome ];
+              gives = person;
+              role = Function;
+            };
+          ];
+        preds =
+          [
+            pred "confirms" [ person; outcome ];
+            pred "finishes" [ person; outcome ];
+            pred "may confirm" [ person; outcome ];
+          ];
+      };
+    rules = [ may_not_confirm ];
+    constraints =
+      [ { constraint_name = "independent checks"; must_hold = independent } ];
+  }
+
+let staff =
+  [ ("person", [ c "ana"; c "ben" ]); ("outcome", [ c "o1"; c "o2" ]) ]
+
+let own_work =
+  knowing ~things:staff
+    ~values:[ { func = "finisher of"; args = [ c "o1" ]; is = c "ana" } ]
+    [
+      stated "confirms" [ c "ana"; c "o1" ];
+      stated "finishes" [ c "ana"; c "o1" ];
+    ]
+
+let checked_by_another =
+  knowing ~things:staff
+    [
+      stated "confirms" [ c "ben"; c "o1" ];
+      stated "finishes" [ c "ana"; c "o1" ];
+    ]
+
+let allowed_anyway =
+  knowing ~things:staff
+    [
+      stated "finishes" [ c "ana"; c "o1" ];
+      stated "may confirm" [ c "ana"; c "o1" ];
+    ]
+
+(** {1 A fact has at most one value; a passport is valid for a trip} *)
+
+let traveller = named "traveller"
+let trip = named "trip"
+
+let at_most_one =
+  forall "t" traveller (fun t ->
+      forall "d" (Value Date) (fun d ->
+          forall "e" (Value Date) (fun e ->
+              Implies
+                ( And [ holds "expires" [ t; d ]; holds "expires" [ t; e ] ],
+                  Atom (Equal (d, e)) ))))
+
+let valid =
+  let t = Var (fresh "t" traveller)
+  and tr = Var (fresh "trip" trip)
+  and expiry = Var (fresh "expiry" (Value Date))
+  and return = Var (fresh "return" (Value Date)) in
+  rule "valid for a trip" "valid for" [ t; tr ]
+    [
+      if_ "expires" [ t; expiry ];
+      if_ "returns" [ tr; return ];
+      yes (Less (return, expiry));
+    ]
+
+let travel =
+  {
+    signature =
+      {
+        sorts = [ "traveller"; "trip" ];
+        funcs =
+          [
+            const "ana" "traveller";
+            const "ben" "traveller";
+            const "tokyo" "trip";
+          ];
+        preds =
+          [
+            pred "expires" [ traveller; Value Date ];
+            pred "returns" [ trip; Value Date ];
+            pred "valid for" [ traveller; trip ];
+          ];
+      };
+    rules = [ valid ];
+    constraints =
+      [ { constraint_name = "one expiry"; must_hold = at_most_one } ];
+  }
+
+let travellers =
+  [ ("traveller", [ c "ana"; c "ben" ]); ("trip", [ c "tokyo" ]) ]
+
+let passports =
+  [
+    stated "expires" [ c "ben"; date 2029 3 1 ];
+    stated "returns" [ c "tokyo"; date 2027 4 20 ];
+  ]
+
+let travel_known = knowing ~things:travellers passports
+
+let two_expiries =
+  knowing ~things:travellers
+    (stated "expires" [ c "ben"; date 2030 1 1 ] :: passports)
+
+let expiries_open =
+  knowing ~things:travellers ~open_preds:[ "expires" ] passports
+
+(** {1 Ancestors, with a cycle} *)
+
+let ancestor_rules =
+  let x = Var (fresh "x" person)
+  and y = Var (fresh "y" person)
+  and z = Var (fresh "z" person) in
+  [
+    rule "a parent" "ancestor" [ x; z ] [ if_ "parent" [ x; z ] ];
+    rule "a parent's ancestor" "ancestor" [ x; z ]
+      [ if_ "ancestor" [ x; y ]; if_ "parent" [ y; z ] ];
+  ]
+
+let unrelated =
+  let x = Var (fresh "x" person) and y = Var (fresh "y" person) in
+  rule "unrelated" "unrelated" [ x; y ]
+    [ no (Holds (fact "ancestor" [ x; y ])); no (Equal (x, y)) ]
+
+let family_signature =
+  {
+    sorts = [ "person" ];
+    funcs = List.map (fun n -> const n "person") [ "a"; "b"; "c"; "d" ];
+    preds =
+      [
+        pred "parent" [ person; person ];
+        pred "ancestor" [ person; person ];
+        pred "unrelated" [ person; person ];
+      ];
+  }
+
+let family =
+  {
+    signature = family_signature;
+    rules = ancestor_rules @ [ unrelated ];
+    constraints = [];
+  }
+
+let family_known =
+  knowing
+    ~things:[ ("person", List.map c [ "a"; "b"; "c"; "d" ]) ]
+    [
+      stated "parent" [ c "a"; c "b" ];
+      stated "parent" [ c "b"; c "c" ];
+      stated "parent" [ c "c"; c "a" ];
+    ]
+
+(** A rule that reads its own absence. *)
+let liar =
+  let x = Var (fresh "x" person) in
+  {
+    family with
+    signature =
+      {
+        family_signature with
+        preds = pred "contrary" [ person ] :: family_signature.preds;
+      };
+    rules =
+      [
+        rule "contrary" "contrary" [ x ] [ no (Holds (fact "contrary" [ x ])) ];
+      ];
+  }
+
+(** {1 Appending lists} *)
+
+let people = named "people"
+let cons h t = Apply ("cons", [ h; t ])
+let nil = c "nil"
+
+let append_rules =
+  let h = Var (fresh "h" person)
+  and t = Var (fresh "t" people)
+  and l = Var (fresh "l" people)
+  and r = Var (fresh "r" people) in
+  [
+    rule "nothing before" "append" [ nil; l; l ] [];
+    rule "one more before" "append"
+      [ cons h t; l; cons h r ]
+      [ if_ "append" [ t; l; r ] ];
+  ]
+
+let lists =
+  {
+    signature =
+      {
+        sorts = [ "person"; "people" ];
+        funcs =
+          [
+            const "ana" "person";
+            const "ben" "person";
+            const "nil" "people";
+            {
+              fname = "cons";
+              takes = [ person; people ];
+              gives = people;
+              role = Constructor;
+            };
+          ];
+        preds = [ pred "append" [ people; people; people ] ];
+      };
+    rules = append_rules;
+    constraints = [];
+  }
+
+let splits =
+  let a = fresh "a" people and b = fresh "b" people in
+  {
+    find = [ a; b ];
+    such_that =
+      holds "append" [ Var a; Var b; cons (c "ana") (cons (c "ben") nil) ];
+  }
+
+(** {1 Faults} *)
+
+let broken =
+  let b = Var (fresh "b" bed) in
+  {
+    signature =
+      {
+        garden.signature with
+        funcs = const "west" "bed" :: garden.signature.funcs;
+        preds = pred "dug on" [ bed; Value Date ] :: garden.signature.preds;
+      };
+    rules =
+      [
+        rule "dig" "dug" [ b ] [ if_ "dig" [ b ] ];
+        rule "in order" "sown" [ b ] [ yes (Less (b, c "north")) ];
+        rule "wrong sort" "dug" [ b ] [ if_ "dug on" [ b; c "south" ] ];
+      ];
+    constraints =
+      [ { constraint_name = "free"; must_hold = holds "dug" [ b ] } ];
+  }
+
+let broken_known =
+  knowing ~things:beds
+    ~values:[ { func = "north"; args = []; is = c "south" } ]
+    [ stated "dug" [ c "west" ]; stated "dug on" [ c "north"; date 2027 2 30 ] ]

@@ -1,0 +1,176 @@
+# The logic metamodel: purpose and requirements
+
+> Status: draft for discussion, 2026-12-20. What has been ruled is in
+> [decisions.md](decisions.md). What is marked *proposed* has not.
+
+## 1. Purpose
+
+A formal model of logic in which expressions can be constructed,
+evaluated, solved and transformed. It is first a core that other Vivace
+metamodels can state their rules in. It is to grow into a
+general-purpose logic language, which the core cases will themselves
+come to need (L1).
+
+It is a standalone prototype in OCaml. It depends on nothing in Vivace,
+and takes its first test cases from there (L6).
+
+## 2. The parts
+
+| Part | Holds | Knows nothing of |
+|---|---|---|
+| **Logic model** | Sorts, symbols, terms, formulas, rules, theories | How anything is solved |
+| **Interpretation** | What an application knows: the things of each sort, and which facts are true or false | Rules, search |
+| **Strategy model** | How to look for solutions: order, limits, number of answers | What the symbols mean |
+| **Result** | An answer, and what it rests on | Which strategy found it, except where a limit stopped the search |
+
+The strategy model is an adjunct: it refers to a logic model, and a
+logic model never refers to a strategy (L4). Changing the strategy may
+change which answers are found, and in what order. It never changes
+whether an answer is correct.
+
+## 3. Elements of the logic model (proposed)
+
+As OCaml types: `lib/logic.ml`. The other parts of §2 are
+`lib/interpretation.ml`, `lib/strategy.ml` and `lib/outcome.ml`.
+
+- **Sort.** A type of thing. Every term has one.
+- **Function symbol.** With argument sorts and a result sort. A constant
+  has no arguments.
+- **Predicate symbol.** With argument sorts.
+- **Term.** A variable, or a function symbol applied to terms.
+- **Formula.** A predicate applied to terms; equality; not, and, or,
+  implies, if and only if; for all and there exists, each over a sort.
+- **Rule.** A Horn clause: a conclusion and the conditions it follows
+  from. A fact is a rule with no conditions. Every rule is also a
+  formula; not every formula is a rule (L2).
+- **Constraint.** Any closed formula that must hold. In the first
+  increment it is checked, and nothing is derived from it.
+- **Theory.** Declared symbols, with rules and constraints over them.
+- **Query.** A formula whose free variables are what is asked for.
+
+## 4. Requirements
+
+**Construct**
+
+- R1. Only well-sorted expressions with declared symbols are accepted. A
+  refusal names the part at fault.
+- R2. Two formulas that differ only in the names of bound variables are
+  the same formula. Substitution never captures a variable.
+- R3. An expression written out and read back is the same expression,
+  tested as a property (Vivace finding F59).
+
+**Evaluate**
+
+- R4. A formula is evaluated against an interpretation to true, false or
+  unknown.
+- R5. A fact that nothing settles is unknown, unless the interpretation
+  is complete for it, when it is false (L3, L7, §6).
+
+**Solve**
+
+- R6. Unification gives a most general unifier or says why there is none.
+  It includes the occurs check and respects sorts.
+- R7. A query over facts and rules gives a sequence of answers, produced
+  as asked for, since there may be infinitely many.
+- R8. Depth-first, breadth-first and iterative deepening are provided,
+  each as a value of the strategy model.
+- R9. A search that ends says whether it covered everything or was
+  stopped by a limit. Only the first, with complete knowledge, can give
+  "false" (§6).
+- R10. Each answer carries its bindings and a derivation. A small checker
+  that shares no code with the search confirms the derivation. The one
+  step it cannot confirm by itself is "not derivable", which rests on the
+  search having covered everything.
+- R11. A derivation tells stated facts from derived ones (F21).
+
+**Transform**
+
+- R12. Built in: substitution, simplification, negation normal form,
+  prenex form, Skolemization, clause form, and recognising which formulas
+  are rules.
+- R13. Each transformation states what it preserves: the result of every
+  evaluation, logical equivalence, or only satisfiability. These differ:
+  `p or not p` is logically true, but evaluates to unknown when `p` is
+  unknown. Skolemization preserves only satisfiability.
+- R14. A transformation is a function from model to model, so that rewrite
+  rules can later be models themselves (L5).
+
+## 5. First acceptance cases
+
+| Case | From | What it exercises |
+|---|---|---|
+| Every bed is dug and sown | F62 | For all, over things the application lists |
+| The confirmer of an outcome is not its finisher | F15 | Inequality between named things |
+| A fact has at most one value | H7 | Equality in a conclusion, which is not a plain Horn clause |
+| A passport is valid for a trip | metamodel.md, increment 3 | A derived fact; comparison of dates |
+| Ancestors in a family tree, including a cycle | Standard | Recursion; depth-first fails to end where breadth-first still finds answers. Neither ends on "no" unless goals already met are remembered |
+| Appending lists, run in every direction | Standard | Unification over structured terms |
+
+## 6. Completeness, names and negatives
+
+Ruled: completeness is never part of a theory, and for now everything is
+assumed finite and complete (L7); constants are distinct by default (L8);
+a rule may conclude a negative, and contradictions are checked (L9). An
+interpretation may mark a sort or predicate **open** (L10), and a result
+that used completeness says so.
+
+What a fact `p` is worth:
+
+| `p` derived | `not p` derived | Result |
+|---|---|---|
+| yes | no | true |
+| no | yes | false |
+| yes | yes | contradiction, reported with both derivations |
+| no | no | false where knowledge of `p` is complete, otherwise unknown |
+
+*Proposed*, to make the last row sound:
+
+- "No" in the last row needs a search that covered everything. One
+  stopped by a limit gives unknown.
+- A predicate that depends on its own negation through rules
+  (`p if not p`) is refused when its absence would be read as false.
+- Finite applies to sorts whose things are listed. Numbers, dates and
+  lists are not listed: "for all" over one of them is unknown unless it
+  is bounded or a counterexample is found.
+
+## 7. Not in the first increment
+
+A general theorem prover for full first-order logic, arithmetic solving,
+external solvers, rewrite rules as models, a written notation beyond what
+tests need, and performance. Comparison of values, which the passport case
+needs, enters as evaluated predicates over known values.
+
+## 8. As built: sort checking and evaluation (2026-12-20)
+
+- `lib/check.ml`: sorts and declared symbols in a signature, theory,
+  interpretation, closed formula or query. Also refused: a date that does not
+  exist, a value given for a constructor, a stated fact about a thing that is
+  not listed, and a value or fact said twice. Each fault names its place.
+- `lib/model.ml`: stated facts and the facts that rules derive from them,
+  worked out from the facts up, one stratum after another. A closed formula
+  is then evaluated to true, false, contradiction or unknown, with its
+  derivation and what it rests on. `lib/show.ml` writes both for people.
+- `test/run.ml`: the six cases, with output pinned in `test/run.expected`.
+
+**Chosen in building, open to correction.**
+
+1. A rule that cannot be worked out from facts alone (`append`: a
+   variable of a sort that is not listed) makes what it concludes unknown.
+   Search will settle it.
+2. "For every" or "for some" over a sort that is not listed (dates) is
+   tried only on the things that could satisfy its guard, so that
+   `if expires(t, d) ... then` goes through the dates stated. Without a
+   guard it is unknown.
+3. "Not derivable" rests on the completeness of the predicate and of
+   everything its rules read. The result lists all of these.
+4. A predicate concluded where its own absence is read as false, directly
+   or around a cycle, is refused, unless that predicate is marked open.
+5. If the limit on derived facts is reached, no absence is read as false
+   anywhere.
+6. Inside a rule's conditions a fact that is both true and false counts as
+   true. A contradiction is reported when it is asked about, and by
+   `Model.contradictions`.
+
+**Seen.** A true "for every" over three sorts gives a 30-line derivation
+for eight cases. A summary view will be wanted. The checker of
+derivations (R10) is not built.
