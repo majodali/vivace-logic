@@ -21,3 +21,12 @@ type t = {
 }
 
 let no_limits = { depth = None; steps = None; answers = None }
+
+(** What a yes-or-no question is settled with, unless another is given: depth
+    first, remembering goals, so that it ends on any finite set of answers. *)
+let default =
+  {
+    order = Depth_first;
+    remember = true;
+    limits = { no_limits with steps = Some 1_000_000 };
+  }

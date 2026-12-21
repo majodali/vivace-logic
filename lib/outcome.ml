@@ -35,13 +35,6 @@ type answer = {
   rests_on : assumption list;
 }
 
-type ending = Searched_everything | Stopped of limit
-
-type answers = unit -> step
-(** Answers one at a time, as asked for; the last step says how it ended. *)
-
-and step = Answer of answer * answers | End of ending
-
 type unknown =
   | Open_pred of string
   | Open_sort of string
@@ -50,6 +43,25 @@ type unknown =
   | Search_stopped of limit
   | Rule_not_evaluated of string
       (** a rule that cannot be worked out from facts alone: it needs search *)
+  | Not_bound of Logic.formula
+      (** a condition that needs its variables bound, and they never are *)
+  | Circular of Logic.formula
+      (** settling it needs it settled first: a cycle through an open
+          predicate's absence *)
+
+(** How a search ended. Only one that searched everything, with nothing
+    unsettled, may give "false" (R9). *)
+type ending =
+  | Searched_everything
+  | Stopped of limit
+  | Unsettled of unknown list
+      (** it ran to the end, but some branches could be neither followed nor
+          closed *)
+
+type answers = unit -> step
+(** Answers one at a time, as asked for; the last step says how it ended. *)
+
+and step = Answer of answer * answers | End of ending
 
 (** The result of a yes-or-no question. *)
 type verdict =

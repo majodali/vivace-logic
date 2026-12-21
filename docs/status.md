@@ -66,11 +66,13 @@ that further work will validate them.
 |---|---|
 | `lib/logic.ml` | The logic model: sorts, values, symbols (constructor or function), terms, formulas, rules, constraints, theories, queries. Bound variables are positions (locally nameless). `forall` and `exists` build with named binders; `equal` ignores bound names; `instantiate`, `substitute`, `free_vars` |
 | `lib/interpretation.ml` | What an application knows: listed things per sort, stated facts (positive or negative), function values, open sorts and predicates |
-| `lib/strategy.ml` | The adjunct strategy model: order (depth-first, breadth-first, iterative deepening), limits, `remember`. **Types only; nothing uses them yet** |
+| `lib/strategy.ml` | The adjunct strategy model: order (depth-first, breadth-first, iterative deepening), limits, `remember`; the default for yes-or-no questions |
 | `lib/outcome.ml` | Results: derivations (stated, by rule, worked out, not derivable, from parts, instance, every instance), answers with bindings and assumptions, lazy answer streams, verdicts (true, false, contradiction, unknown with reasons) |
 | `lib/check.ml` | The sort checker (R1) for signatures, theories, interpretations, closed formulas and queries |
 | `lib/model.ml` | Evaluation. Facts are worked out bottom-up, by strata, then a closed formula is evaluated to a verdict with its derivation and what it rests on |
-| `lib/show.ml` | Printing formulas, derivations and verdicts for people |
+| `lib/unify.ml` | Unification (R6): occurs check, sorts, and why it fails |
+| `lib/search.ml` | Search (R7 to R9): answers to a query one at a time, by resolution over stated facts and rules, under a strategy; tables with `remember`; `Search.verdict` |
+| `lib/show.ml` | Printing formulas, derivations, verdicts and answers for people |
 | `test/cases.ml` | The six acceptance cases of requirements §5, plus a broken theory |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
 
@@ -89,7 +91,10 @@ How evaluation works (`lib/model.ml`):
    guard where the sort is not listed.
 
 Five of the six acceptance cases evaluate correctly. Appending lists needs
-search, and comes back unknown.
+search, which answers it in every direction. Every question evaluation
+answers is also put to search, and the two agree, except on status §4.5,
+where they differ as described there. How search works and the choices made
+in building it: requirements §9.
 
 ## 4. Open, awaiting the maintainer's view
 

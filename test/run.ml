@@ -14,16 +14,70 @@ let build t k =
       faults fs;
       failwith "the case has faults"
 
+let kind = function
+  | Outcome.True _ -> "TRUE"
+  | False _ -> "FALSE"
+  | Contradiction _ -> "CONTRADICTION"
+  | Unknown _ -> "UNKNOWN"
+
+(* Search and evaluation are two methods that can answer the same question:
+   each answer of one is checked against the other's. *)
+let cross m f v =
+  match Search.verdict m f with
+  | Ok s when kind s = kind v -> print_endline "search agrees"
+  | Ok s when kind v = "UNKNOWN" ->
+      print_endline ("search settles it:\n" ^ Show.verdict s)
+  | Ok s -> print_endline ("search differs:\n" ^ Show.verdict s)
+  | Error fs -> faults fs
+
 let ask m f =
   Printf.printf "\n%s\n" (Show.formula f);
   match Model.evaluate m f with
-  | Ok v -> print_endline (Show.verdict v)
+  | Ok v ->
+      print_endline (Show.verdict v);
+      cross m f v
   | Error fs -> faults fs
 
 let constraints m =
   List.iter
-    (fun (n, v) -> Printf.printf "\nconstraint %S\n%s\n" n (Show.verdict v))
-    (Model.constraints m)
+    (fun (k : constraint_) ->
+      let v = List.assoc k.constraint_name (Model.constraints m) in
+      Printf.printf "\nconstraint %S\n%s\n" k.constraint_name (Show.verdict v);
+      cross m k.must_hold v)
+    m.Model.theory.constraints
+
+let unify a b =
+  Printf.printf "%s with %s: " (Show.term a) (Show.term b);
+  match Unify.unify lists.signature Unify.empty a b with
+  | Ok s ->
+      print_endline
+        (String.concat ", "
+           (List.map
+              (fun (v : var) ->
+                v.name ^ " = " ^ Show.term (Unify.apply s (Var v)))
+              (List.filter
+                 (fun (v : var) -> Unify.apply s (Var v) <> Var v)
+                 (List.fold_left term_vars [] [ a; b ]))))
+  | Error (Clash (x, y)) ->
+      Printf.printf "no: %s and %s are different things\n" (Show.term x)
+        (Show.term y)
+  | Error (Occurs (v, t)) ->
+      Printf.printf "no: %s would stand inside itself, in %s\n" v.name
+        (Show.term t)
+  | Error (Sorts (v, t)) ->
+      Printf.printf "no: %s is of the sort %s, and %s is not\n" v.name
+        (Show.sort v.sort) (Show.term t)
+  | Error (Not_structural t) ->
+      Printf.printf "no: %s is worked out, not taken apart\n" (Show.term t)
+
+let query ?(most = 20) ?derivations ?strategy m q =
+  Printf.printf "\n%s\n" (Show.formula q.such_that);
+  match Search.solve ?strategy m q with
+  | Ok next -> print_endline (Show.answers ~most ?derivations next)
+  | Error fs -> faults fs
+
+let strategy ?(remember = false) ?steps ?depth order =
+  Strategy.{ order; remember; limits = { no_limits with steps; depth } }
 
 let () =
   (* R2: names of bound variables do not matter; which is bound where does. *)
@@ -89,9 +143,109 @@ let () =
          cons (c "ben") nil;
          cons (c "ana") (cons (c "ben") nil);
        ]);
-  Printf.printf "\n%s\n" (Show.formula splits.such_that);
-  faults (Check.query lists.signature splits);
-  print_endline "(a query: answers need search, not yet built)";
+  query ~derivations:true m splits;
+
+  section "Unification";
+  let x = Var (fresh "x" people)
+  and y = Var (fresh "y" people)
+  and h = Var (fresh "h" person) in
+  unify (cons h x) (cons (c "ana") (cons (c "ben") y));
+  unify x (cons (c "ana") x);
+  unify (cons (c "ana") nil) (cons (c "ben") nil);
+  unify h nil;
+  let work_sg = work.signature in
+  (match
+     Unify.unify work_sg Unify.empty
+       (Apply ("finisher of", [ c "o1" ]))
+       (c "ana")
+   with
+  | Error (Not_structural t) ->
+      Printf.printf "%s with ana: no: %s is worked out, not taken apart\n"
+        (Show.term t) (Show.term t)
+  | _ -> print_endline "unexpected");
+
+  section "Appending lists, in every direction";
+  let l = fresh "l" people and r = fresh "r" people in
+  let ana_ben = cons (c "ana") (cons (c "ben") nil) in
+  query m
+    {
+      find = [ r ];
+      such_that =
+        holds "append" [ cons (c "ana") nil; cons (c "ben") nil; Var r ];
+    };
+  query m
+    {
+      find = [ l ];
+      such_that = holds "append" [ Var l; cons (c "ben") nil; ana_ben ];
+    };
+  query m
+    {
+      find = [ l ];
+      such_that = holds "append" [ cons (c "ana") nil; Var l; ana_ben ];
+    };
+  let a = fresh "a" people and b = fresh "b" people and z = fresh "z" people in
+  query ~most:3
+    ~strategy:(strategy ~steps:1000 Depth_first)
+    m
+    { find = [ a; b; z ]; such_that = holds "append" [ Var a; Var b; Var z ] };
+  query m
+    {
+      find = [ a ];
+      such_that =
+        holds "append" [ Var a; cons (c "ben") nil; cons (c "ben") nil ];
+    };
+  query m
+    {
+      find = [ a ];
+      such_that = holds "append" [ Var a; cons (c "ana") nil; ana_ben ];
+    };
+  let yes_no strategy f =
+    Printf.printf "\n%s\n" (Show.formula f);
+    match Search.verdict ~strategy m f with
+    | Ok v -> print_endline (Show.verdict v)
+    | Error fs -> faults fs
+  in
+  yes_no Strategy.default
+    (holds "append" [ cons (c "ana") nil; cons (c "ben") nil; ana_ben ]);
+  yes_no Strategy.default
+    (holds "append" [ cons (c "ben") nil; cons (c "ana") nil; ana_ben ]);
+  yes_no Strategy.default
+    (exists "a" people (fun a -> holds "append" [ a; a; ana_ben ]));
+
+  section "Ancestors, by search";
+  let m = build family family_known in
+  let p = fresh "p" person in
+  let of_a = { find = [ p ]; such_that = holds "ancestor" [ c "a"; Var p ] } in
+  let of_d = { find = [ p ]; such_that = holds "ancestor" [ Var p; c "d" ] } in
+  let try_each m =
+    List.iter
+      (fun (name, st, most) ->
+        Printf.printf "\n-- %s\n" name;
+        query ~most ~strategy:st m of_a;
+        query ~most ~strategy:st m of_d)
+      [
+        ("depth first", strategy ~steps:200 Depth_first, 6);
+        ("breadth first", strategy ~steps:200 Breadth_first, 6);
+        ( "iterative deepening",
+          strategy ~steps:500 (Iterative_deepening { first = 1; step = 1 }),
+          6 );
+        ("depth first, limited depth", strategy ~depth:3 Depth_first, 20);
+        ("depth first, remembering", strategy ~remember:true Depth_first, 20);
+        ("breadth first, remembering", strategy ~remember:true Breadth_first, 20);
+      ]
+  in
+  try_each m;
+  print_endline "\n-- the recursive rule first";
+  let m =
+    build
+      { family with rules = List.rev ancestor_rules @ [ unrelated ] }
+      family_known
+  in
+  try_each m;
+  query
+    ~strategy:(strategy ~remember:true Depth_first)
+    ~derivations:true m
+    { find = [ p ]; such_that = holds "unrelated" [ c "d"; Var p ] };
 
   section "Found in review";
   ask (build sightings sightings_known) seen_before;

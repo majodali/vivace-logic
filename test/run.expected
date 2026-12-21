@@ -8,10 +8,12 @@ FALSE
     false: dug(south) and sown(south)
       false: dug(south) (not derivable)
   resting on: every true "dug" is known
+search agrees
 
 constraint "every bed is ready"
 UNKNOWN
   "sown" is open: what is not stated or derived of it is not known
+search agrees
 
 == The confirmer is not the finisher ==
 
@@ -26,24 +28,29 @@ FALSE
             true: finishes(ana, o1) (stated)
           false: ana != ana
             true: ana = ana (worked out)
+search agrees
 
 may confirm(ana, o1)
 FALSE
   false: may confirm(ana, o1) (by rule "no one confirms their own work", with p = ana, o = o1)
     true: finishes(ana, o1) (stated)
+search agrees
 
 may confirm(ben, o1)
 FALSE
   false: may confirm(ben, o1) (not derivable)
   resting on: every true "may confirm" is known
+search agrees
 
 finisher of(o1) = ana
 TRUE
   true: finisher of(o1) = ana (worked out)
+search agrees
 
 finisher of(o2) = ana
 UNKNOWN
   the value of finisher of(o2) is not given
+search agrees
 
 constraint "independent checks"
 TRUE
@@ -79,6 +86,7 @@ TRUE
           false: confirms(ben, o2) and finishes(ben, o2)
             false: confirms(ben, o2) (not derivable)
   resting on: every true "confirms" is known; every true "finishes" is known; every outcome is listed; every person is listed
+search agrees
 
 may confirm(ana, o1)
 CONTRADICTION
@@ -87,6 +95,7 @@ CONTRADICTION
   against:
     false: may confirm(ana, o1) (by rule "no one confirms their own work", with p = ana, o = o1)
       true: finishes(ana, o1) (stated)
+search agrees
 
 contradictions: 1
 
@@ -101,6 +110,7 @@ TRUE
         true: if (expires(ben, 2029-03-01) and expires(ben, 2029-03-01)) then 2029-03-01 = 2029-03-01
           true: 2029-03-01 = 2029-03-01 (worked out)
   resting on: every true "expires" is known; every traveller is listed
+search agrees
 
 valid for(ben, tokyo)
 TRUE
@@ -108,11 +118,13 @@ TRUE
     true: expires(ben, 2029-03-01) (stated)
     true: returns(tokyo, 2027-04-20) (stated)
     true: 2027-04-20 < 2029-03-01 (worked out)
+search agrees
 
 valid for(ana, tokyo)
 FALSE
   false: valid for(ana, tokyo) (not derivable)
   resting on: every true "expires" is known; every true "returns" is known; every true "valid for" is known
+search agrees
 
 constraint "one expiry"
 FALSE
@@ -124,14 +136,17 @@ FALSE
             true: expires(ben, 2029-03-01) (stated)
             true: expires(ben, 2030-01-01) (stated)
           false: 2029-03-01 = 2030-01-01 (worked out)
+search agrees
 
 constraint "one expiry"
 UNKNOWN
   "expires" is open: what is not stated or derived of it is not known
+search agrees
 
 valid for(ana, tokyo)
 UNKNOWN
   "expires" is open: what is not stated or derived of it is not known
+search agrees
 
 == Ancestors, with a cycle ==
 
@@ -143,11 +158,13 @@ TRUE
         true: parent(a, b) (stated)
       true: parent(b, c) (stated)
     true: parent(c, a) (stated)
+search agrees
 
 ancestor(a, d)
 FALSE
   false: ancestor(a, d) (not derivable)
   resting on: every true "ancestor" is known; every true "parent" is known
+search agrees
 
 unrelated(d, a)
 TRUE
@@ -157,6 +174,7 @@ TRUE
     true: d != a
       false: d = a (worked out)
   resting on: every true "ancestor" is known; every true "parent" is known
+search agrees
 
 for some person x: ancestor(x, d)
 FALSE
@@ -166,6 +184,7 @@ FALSE
     false: ancestor(c, d) (not derivable)
     false: ancestor(d, d) (not derivable)
   resting on: every true "ancestor" is known; every true "parent" is known; every person is listed
+search agrees
 
 fault: rule "contrary": "contrary" is concluded where "contrary" itself is not derivable. What is not derived cannot be read as false while it is still being worked out. Mark "contrary" open, or break the cycle.
 
@@ -174,9 +193,243 @@ fault: rule "contrary": "contrary" is concluded where "contrary" itself is not d
 append(cons(ana, nil), cons(ben, nil), cons(ana, cons(ben, nil)))
 UNKNOWN
   rule "nothing before" cannot be worked out from facts alone
+search settles it:
+TRUE
+  true: append(cons(ana, nil), cons(ben, nil), cons(ana, cons(ben, nil))) (by rule "one more before", with h = ana, t = nil, l = cons(ben, nil), r = cons(ben, nil))
+    true: append(nil, cons(ben, nil), cons(ben, nil)) (by rule "nothing before", with l = cons(ben, nil))
 
 append(a, b, cons(ana, cons(ben, nil)))
-(a query: answers need search, not yet built)
+answer: a = nil, b = cons(ana, cons(ben, nil))
+  true: append(nil, cons(ana, cons(ben, nil)), cons(ana, cons(ben, nil))) (by rule "nothing before", with l = cons(ana, cons(ben, nil)))
+answer: a = cons(ana, nil), b = cons(ben, nil)
+  true: append(cons(ana, nil), cons(ben, nil), cons(ana, cons(ben, nil))) (by rule "one more before", with h = ana, t = nil, l = cons(ben, nil), r = cons(ben, nil))
+    true: append(nil, cons(ben, nil), cons(ben, nil)) (by rule "nothing before", with l = cons(ben, nil))
+answer: a = cons(ana, cons(ben, nil)), b = nil
+  true: append(cons(ana, cons(ben, nil)), nil, cons(ana, cons(ben, nil))) (by rule "one more before", with h = ana, t = cons(ben, nil), l = nil, r = cons(ben, nil))
+    true: append(cons(ben, nil), nil, cons(ben, nil)) (by rule "one more before", with h = ben, t = nil, l = nil, r = nil)
+      true: append(nil, nil, nil) (by rule "nothing before", with l = nil)
+end: searched everything
+
+== Unification ==
+cons(h, x) with cons(ana, cons(ben, y)): h = ana, x = cons(ben, y)
+x with cons(ana, x): no: x would stand inside itself, in cons(ana, x)
+cons(ana, nil) with cons(ben, nil): no: ana and ben are different things
+h with nil: no: h is of the sort person, and nil is not
+finisher of(o1) with ana: no: finisher of(o1) is worked out, not taken apart
+
+== Appending lists, in every direction ==
+
+append(cons(ana, nil), cons(ben, nil), r)
+answer: r = cons(ana, cons(ben, nil))
+end: searched everything
+
+append(l, cons(ben, nil), cons(ana, cons(ben, nil)))
+answer: l = cons(ana, nil)
+end: searched everything
+
+append(cons(ana, nil), l, cons(ana, cons(ben, nil)))
+answer: l = cons(ben, nil)
+end: searched everything
+
+append(a, b, z)
+answer: a = nil, b = l, z = l
+answer: a = cons(h, nil), b = l, z = cons(h, l)
+answer: a = cons(h, cons(h2, nil)), b = l, z = cons(h, cons(h2, l))
+(no more asked for)
+
+append(a, cons(ben, nil), cons(ben, nil))
+answer: a = nil
+end: searched everything
+
+append(a, cons(ana, nil), cons(ana, cons(ben, nil)))
+end: searched everything
+
+append(cons(ana, nil), cons(ben, nil), cons(ana, cons(ben, nil)))
+TRUE
+  true: append(cons(ana, nil), cons(ben, nil), cons(ana, cons(ben, nil))) (by rule "one more before", with h = ana, t = nil, l = cons(ben, nil), r = cons(ben, nil))
+    true: append(nil, cons(ben, nil), cons(ben, nil)) (by rule "nothing before", with l = cons(ben, nil))
+
+append(cons(ben, nil), cons(ana, nil), cons(ana, cons(ben, nil)))
+FALSE
+  false: append(cons(ben, nil), cons(ana, nil), cons(ana, cons(ben, nil))) (not derivable)
+  resting on: every true "append" is known
+
+for some people a: append(a, a, cons(ana, cons(ben, nil)))
+FALSE
+  false: for some people a: append(a, a, cons(ana, cons(ben, nil))) (not derivable)
+  resting on: every true "append" is known
+
+== Ancestors, by search ==
+
+-- depth first
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+answer: p = b
+answer: p = c
+answer: p = a
+(no more asked for)
+
+ancestor(p, d)
+end: stopped at the limit of steps
+
+-- breadth first
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+answer: p = b
+answer: p = c
+answer: p = a
+(no more asked for)
+
+ancestor(p, d)
+end: stopped at the limit of steps
+
+-- iterative deepening
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+answer: p = b
+answer: p = c
+answer: p = a
+(no more asked for)
+
+ancestor(p, d)
+end: stopped at the limit of steps
+
+-- depth first, limited depth
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+end: stopped at the limit of depth
+
+ancestor(p, d)
+end: stopped at the limit of depth
+
+-- depth first, remembering
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+end: searched everything
+
+ancestor(p, d)
+end: searched everything
+
+-- breadth first, remembering
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+end: searched everything
+
+ancestor(p, d)
+end: searched everything
+
+-- the recursive rule first
+
+-- depth first
+
+ancestor(a, p)
+end: stopped at the limit of steps
+
+ancestor(p, d)
+end: stopped at the limit of steps
+
+-- breadth first
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+answer: p = b
+answer: p = c
+answer: p = a
+(no more asked for)
+
+ancestor(p, d)
+end: stopped at the limit of steps
+
+-- iterative deepening
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+answer: p = b
+answer: p = c
+answer: p = a
+(no more asked for)
+
+ancestor(p, d)
+end: stopped at the limit of steps
+
+-- depth first, limited depth
+
+ancestor(a, p)
+answer: p = a
+answer: p = c
+answer: p = b
+end: stopped at the limit of depth
+
+ancestor(p, d)
+end: stopped at the limit of depth
+
+-- depth first, remembering
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+end: searched everything
+
+ancestor(p, d)
+end: searched everything
+
+-- breadth first, remembering
+
+ancestor(a, p)
+answer: p = b
+answer: p = c
+answer: p = a
+end: searched everything
+
+ancestor(p, d)
+end: searched everything
+
+unrelated(d, p)
+answer: p = a
+  true: unrelated(d, a) (by rule "unrelated", with x = d, y = a)
+    true: not ancestor(d, a)
+      false: ancestor(d, a) (not derivable)
+    true: d != a
+      false: d = a (worked out)
+  resting on: every true "ancestor" is known; every true "parent" is known
+answer: p = b
+  true: unrelated(d, b) (by rule "unrelated", with x = d, y = b)
+    true: not ancestor(d, b)
+      false: ancestor(d, b) (not derivable)
+    true: d != b
+      false: d = b (worked out)
+  resting on: every true "ancestor" is known; every true "parent" is known
+answer: p = c
+  true: unrelated(d, c) (by rule "unrelated", with x = d, y = c)
+    true: not ancestor(d, c)
+      false: ancestor(d, c) (not derivable)
+    true: d != c
+      false: d = c (worked out)
+  resting on: every true "ancestor" is known; every true "parent" is known
+end: searched everything
 
 == Found in review ==
 
@@ -186,16 +439,19 @@ TRUE
     true: if seen(a, 2027-01-01) then 2027-01-01 < 2028-01-01
       true: 2027-01-01 < 2028-01-01 (worked out)
   resting on: every true "recorded" is known; every true "seen" is known
+search agrees
 
 zz(a)
 FALSE
   false: zz(a) (not derivable)
   resting on: every true "zz" is known; every person is listed
+search agrees
 
 zz(a)
 FALSE
   false: zz(a) (not derivable)
   resting on: every true "zz" is known; every person is listed
+search agrees
 
 finishes(ana, o1) or may confirm(ana, o1)
 CONTRADICTION
@@ -204,6 +460,10 @@ CONTRADICTION
   against:
     false: may confirm(ana, o1) (by rule "no one confirms their own work", with p = ana, o = o1)
       true: finishes(ana, o1) (stated)
+search differs:
+TRUE
+  true: finishes(ana, o1) or may confirm(ana, o1)
+    true: finishes(ana, o1) (stated)
 
 == Faults ==
 fault: rule "dig", condition 1: "dig" is not a declared predicate.

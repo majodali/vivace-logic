@@ -101,6 +101,12 @@ let unknown = function
       Printf.sprintf "the search reached its limit of %s" (limit l)
   | Rule_not_evaluated r ->
       Printf.sprintf "rule %S cannot be worked out from facts alone" r
+  | Not_bound f ->
+      Printf.sprintf "%s needs its variables bound, and nothing binds them"
+        (formula f)
+  | Circular f ->
+      Printf.sprintf "%s cannot be settled without settling itself first"
+        (formula f)
 
 let rec derivation ?(indent = "") (d : Outcome.derivation) =
   let said = if d.holds then "true" else "false" in
@@ -157,3 +163,31 @@ let verdict = function
   | Unknown why ->
       "UNKNOWN\n"
       ^ String.concat "\n" (List.map (fun w -> "  " ^ unknown w) why)
+
+let ending = function
+  | Outcome.Searched_everything -> "searched everything"
+  | Stopped l -> Printf.sprintf "stopped at the limit of %s" (limit l)
+  | Unsettled why ->
+      "ran to the end, with branches unsettled:\n"
+      ^ String.concat "\n" (List.map (fun w -> "  " ^ unknown w) why)
+
+let bindings = function
+  | [] -> "yes"
+  | bs ->
+      String.concat ", "
+        (List.map (fun ((v : var), t) -> v.name ^ " = " ^ term t) bs)
+
+(** Up to [most] answers of a stream, one line each unless [derivations], then
+    how it ended. *)
+let answers ?(most = 20) ?(derivations = false) (next : Outcome.answers) =
+  let rec go n next acc =
+    if n >= most then List.rev ("(no more asked for)" :: acc)
+    else
+      match next () with
+      | Outcome.Answer (a, next) ->
+          let line = "answer: " ^ bindings a.bindings in
+          let line = if derivations then line ^ "\n" ^ answer a else line in
+          go (n + 1) next (line :: acc)
+      | End e -> List.rev (("end: " ^ ending e) :: acc)
+  in
+  String.concat "\n" (go 0 next [])

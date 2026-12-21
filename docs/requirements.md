@@ -186,3 +186,51 @@ needs, enters as evaluated predicates over known values.
 **Seen.** A true "for every" over three sorts gives a 30-line derivation
 for eight cases. A summary view will be wanted. The checker of
 derivations (R10) is not built.
+
+## 9. As built: unification and search (2026-12-21)
+
+- `lib/unify.ml` (R6): a most general unifier with the occurs check,
+  respecting sorts. A failure says why: two different things, a variable
+  inside itself, a sort, or a `Function` symbol, which is worked out and not
+  taken apart.
+- `lib/search.ml` (R7 to R9): answers to a query, one at a time, by
+  resolution over stated facts and rules, depth first, breadth first or by
+  iterative deepening, with limits on depth, steps and answers, and with or
+  without `remember`. `Search.verdict` settles a closed formula the same way.
+- `test/run.ml`: append in every direction; ancestors under each strategy,
+  with the recursive rule first and last; every question that evaluation
+  answers is also answered by search, and the two are compared.
+
+**Chosen in building, open to correction.**
+
+1. Search reads the stated facts and the rules, not the facts that
+   `Model` works out, so that the two can be checked against each other. It
+   takes a built `Model.t` all the same, for the checks of sorts and strata.
+2. `remember` fills its tables before giving the first answer: each goal met
+   is a table, and all tables are filled again until none grows. On a query
+   with infinitely many answers (`append(a, b, z)`) it runs to its step
+   limit. The depth limit does not apply to it.
+3. "Not" of an atom or of "for some" waits until it is closed, then is
+   settled by a search of its own. Any other "not" is first moved inward
+   (`not for every` to `for some ... not`, `not (if a then b)` to `a and not
+   b`), which holds in three-valued logic too. So a "for every" over dates is
+   gone through on what its guard binds, as in evaluation (§8, point 2).
+4. A "no" rests on the completeness of the predicates the search read, what
+   their rules read, and the sorts it went through thing by thing. This is
+   narrower than evaluation's list, which counts every sort a rule ranges
+   over.
+5. A condition whose variables nothing binds is tried for every listed
+   thing of their sort. Where the sort is not listed, the branch is
+   unsettled, and the search ends `Unsettled` rather than covering
+   everything.
+6. Inside a "not", a fact that is both derivable and derived false counts as
+   true, as in evaluation (§8, point 6). A closed atomic question that is both
+   is a contradiction. A contradiction inside a larger formula is not looked
+   for: search answers status §4.5 as option (b) would, and evaluation as
+   (a). The test output shows the difference.
+7. Without `remember`, each derivation of an answer is an answer, so the same
+   bindings can come more than once. Iterative deepening gives each answer at
+   the first depth that finds it.
+8. Added to the results: the ending `Unsettled`, and the reasons
+   `Not_bound` and `Circular`. A yes-or-no question asked of search uses
+   `Strategy.default`: depth first, remembering, at most a million steps.
