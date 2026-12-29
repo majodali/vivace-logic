@@ -128,7 +128,8 @@ search agrees
 valid for(ana, tokyo)
 FALSE
   false: valid for(ana, tokyo) (not derivable)
-  resting on: every true "expires" is known; every true "returns" is known; every true "valid for" is known
+    not by rule "valid for a trip": there is no expires(ana, expiry)
+  resting on: every true "expires" is known; every true "valid for" is known
 search agrees
 
 constraint "one expiry"
@@ -168,6 +169,9 @@ search agrees
 ancestor(a, d)
 FALSE
   false: ancestor(a, d) (not derivable)
+    not by rule "a parent": a condition fails
+      false: parent(a, d) (not derivable)
+    not by rule "a parent's ancestor": there is no parent(y, d)
   resting on: every true "ancestor" is known; every true "parent" is known
 search agrees
 
@@ -176,6 +180,11 @@ TRUE
   true: unrelated(d, a) (by rule "unrelated", with x = d, y = a)
     true: not ancestor(d, a)
       false: ancestor(d, a) (not derivable)
+        not by rule "a parent": a condition fails
+          false: parent(d, a) (not derivable)
+        not by rule "a parent's ancestor": there is no ancestor(d, y)
+          not by rule "a parent": there is no parent(d, z)
+          not by rule "a parent's ancestor": there is no ancestor(d, y), as above
     true: d != a
       false: d = a (worked out)
   resting on: every true "ancestor" is known; every true "parent" is known
@@ -185,9 +194,23 @@ for some person x: ancestor(x, d)
 FALSE
   false: for some person x: ancestor(x, d) (so for each of a, b, c, d)
     false: ancestor(a, d) (not derivable)
+      not by rule "a parent": a condition fails
+        false: parent(a, d) (not derivable)
+      not by rule "a parent's ancestor": there is no parent(y, d)
     false: ancestor(b, d) (not derivable)
+      not by rule "a parent": a condition fails
+        false: parent(b, d) (not derivable)
+      not by rule "a parent's ancestor": there is no parent(y, d)
     false: ancestor(c, d) (not derivable)
+      not by rule "a parent": a condition fails
+        false: parent(c, d) (not derivable)
+      not by rule "a parent's ancestor": there is no parent(y, d)
     false: ancestor(d, d) (not derivable)
+      not by rule "a parent": a condition fails
+        false: parent(d, d) (not derivable)
+      not by rule "a parent's ancestor": there is no ancestor(d, y)
+        not by rule "a parent": there is no parent(d, z)
+        not by rule "a parent's ancestor": there is no ancestor(d, y), as above
   resting on: every true "ancestor" is known; every true "parent" is known; every person is listed
 search agrees
 
@@ -449,13 +472,21 @@ search agrees
 zz(a)
 FALSE
   false: zz(a) (not derivable)
-  resting on: every true "zz" is known; every person is listed
+    not by rule "zz unless aa": a condition fails
+      false: not aa(a)
+        true: aa(a) (by rule "aa from base", with x = a)
+          true: base(a) (stated)
+  resting on: every true "zz" is known
 search agrees
 
 zz(a)
 FALSE
   false: zz(a) (not derivable)
-  resting on: every true "zz" is known; every person is listed
+    not by rule "zz unless aa": a condition fails
+      false: not aa(a)
+        true: aa(a) (by rule "aa from base", with x = a)
+          true: base(a) (stated)
+  resting on: every true "zz" is known
 search agrees
 
 finishes(ana, o1) or may confirm(ana, o1)
@@ -631,6 +662,55 @@ TRUE
   resting on: every true "holiday" is known
 search agrees
 
+== What a "no" rests on ==
+
+valid for(ana, tokyo)
+FALSE
+  false: valid for(ana, tokyo) (not derivable)
+    not by rule "valid for a trip": there is no expires(ana, expiry)
+  resting on: every true "expires" is known; every true "valid for" is known
+search agrees
+
+valid for(ana, tokyo)
+FALSE
+  false: valid for(ana, tokyo) (not derivable)
+    not by rule "valid for a trip": there is no expires(ana, expiry)
+  resting on: every true "expires" is known; every true "valid for" is known
+search agrees
+
+unrelated(a, b)
+FALSE
+  false: unrelated(a, b) (not derivable)
+    not by rule "unrelated": a condition fails
+      false: not ancestor(a, b)
+        true: ancestor(a, b) (by rule "a parent", with x = a, z = b)
+          true: parent(a, b) (stated)
+  resting on: every true "unrelated" is known
+search agrees
+
+ancestor(a, d)
+FALSE
+  false: ancestor(a, d) (not derivable)
+    not by rule "a parent": a condition fails
+      false: parent(a, d) (not derivable)
+    not by rule "a parent's ancestor": there is no parent(y, d)
+  resting on: every true "ancestor" is known; every true "parent" is known
+search agrees
+
+q(a)
+TRUE
+  true: q(a) (by rule "q if p", with x = a)
+    true: p(a) (by rule "p unless u", with x = a)
+      true: not u(a)
+        false: u(a) (not derivable)
+  resting on: every true "u" is known
+search agrees
+
+q(a)
+UNKNOWN
+  "u" is open: what is not stated or derived of it is not known
+search agrees
+
 == Checking derivations ==
 as found: confirmed
 for ana instead of ben: refused, at valid for(ana, tokyo): rule "valid for a trip", with these bindings, concludes valid for(ben, tokyo).
@@ -642,6 +722,11 @@ FALSE
   false: for every person x: unrelated(d, x) (not derivable)
   resting on: every true "unrelated" is known
 "not derivable" alone: confirmed, with 1 step taken on trust
+why ana's is not valid: confirmed, with 0 steps taken on trust
+a rule left out: refused, at valid for(ana, tokyo): rule "valid for a trip" could conclude it, and is left out.
+no explanation: refused, at valid for(ana, tokyo): it is not part of its own explanation, and none is given.
+the same said of ben: refused, at valid for(ben, tokyo): a part is about expires(ana, expiry), where the condition of rule "valid for a trip" is expires(ben, expiry).
+a stated fact said absent: refused, at returns(tokyo, 2027-04-20): returns(tokyo, 2027-04-20) is stated, and is left out.
 
 == Faults ==
 fault: rule "dig", condition 1: "dig" is not a declared predicate.
@@ -655,4 +740,4 @@ fault: the value of north: "north" is a constructor: it builds a thing of its ow
 dug(b)
 fault: the formula: b is free: a formula here says what it is about.
 
-derivations confirmed by the checker: 244, with 64 steps taken on trust
+derivations confirmed by the checker: 256, with 45 steps taken on trust

@@ -142,7 +142,7 @@ let rec derivation ?(indent = "") (d : Outcome.derivation) =
         in
         (Printf.sprintf " (by rule %S%s)" rule b, conditions)
     | Computed -> (" (worked out)", [])
-    | Not_derivable -> (" (not derivable)", [])
+    | Not_derivable | Ruled_out _ -> (" (not derivable)", [])
     | From_parts ds -> ("", ds)
     | Instance (x, d') ->
         ( Printf.sprintf " (%s %s)"
@@ -157,7 +157,42 @@ let rec derivation ?(indent = "") (d : Outcome.derivation) =
   in
   String.concat "\n"
     ((indent ^ said ^ ": " ^ formula d.claim ^ how)
-    :: List.map (derivation ~indent:(indent ^ "  ")) below)
+    ::
+    (match d.because with
+    | Ruled_out a -> absence ~indent:(indent ^ "  ") a
+    | _ -> List.map (derivation ~indent:(indent ^ "  ")) below))
+
+(** Why each rule that could conclude it does not, one line for each case. *)
+and absence ~indent (a : Outcome.absence) =
+  let rec cases rule_name given (f : Outcome.failure) =
+    let line says =
+      Printf.sprintf "%snot by rule %S%s: %s" indent rule_name
+        (match given with
+        | [] -> ""
+        | gs -> ", given " ^ String.concat " and " (List.rev gs))
+        says
+    in
+    match f with
+    | Already -> []
+    | Fails (_, d) ->
+        [ line "a condition fails"; derivation ~indent:(indent ^ "  ") d ]
+    | Matching (_, a, []) ->
+        let again = if a.ways = None then ", as above" else "" in
+        line (Printf.sprintf "there is no %s%s" (fact a.pattern) again)
+        :: absence ~indent:(indent ^ "  ") a
+    | Matching (_, a, fs) ->
+        List.concat
+          (List.map2
+             (fun known f -> cases rule_name (fact known :: given) f)
+             a.but fs)
+    | Each_of (v, xs) ->
+        List.concat_map
+          (fun (x, f) -> cases rule_name ((v.name ^ " = " ^ term x) :: given) f)
+          xs
+  in
+  List.concat_map
+    (fun (name, f) -> cases name [] f)
+    (Option.value ~default:[] a.ways)
 
 let answer ?(indent = "") (a : Outcome.answer) =
   let rests =
@@ -233,9 +268,21 @@ let summary ?(indent = "") (d : Outcome.derivation) =
         List.iter walk conditions
     | Computed -> incr computed
     | Not_derivable -> add absent (formula d.claim)
+    | Ruled_out a ->
+        add absent (formula d.claim);
+        rules a
     | From_parts ds -> List.iter walk ds
     | Instance (_, d) -> walk d
     | Every_instance xs -> List.iter (fun (_, d) -> walk d) xs
+  and rules (a : Outcome.absence) =
+    List.iter (fun (_, f) -> failure f) (Option.value ~default:[] a.ways)
+  and failure = function
+    (* Another absence that explains this one is a step between. *)
+    | Fails (_, { because = Ruled_out _; _ }) -> ()
+    | Fails (_, d) -> walk d
+    | Matching (_, _, fs) -> List.iter failure fs
+    | Each_of (_, xs) -> List.iter (fun (_, f) -> failure f) xs
+    | Already -> ()
   in
   walk d;
   let n = cases d in

@@ -67,3 +67,15 @@ example or counterexample still settles the answer. Otherwise it is unknown,
 not refused, and the reason suggests a condition to add. Chosen over fixed
 shapes of guard, a stated range in the notation, and leaving it to search
 (status §4.1). A stated range can still come with the notation.
+
+## L12. A "no" rests only on what it needed (2026-12-29)
+
+When a fact is false because nothing derives it, the result names one
+failing condition for each rule that could have concluded it, and rests only
+on what shows those conditions to fail. Where several fail, the first in the
+rule's own order is given. So an open predicate that could not have mattered
+no longer makes the answer unknown: a traveller with no passport on record
+has no valid one, whatever is not known of return dates. Round a cycle of
+rules, the explanation refers back to the fact it is part of. Chosen over
+listing everything the rules read, which overstates, and the predicate
+alone, which leaves out real assumptions (status §4.2).

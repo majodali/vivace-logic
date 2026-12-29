@@ -266,56 +266,8 @@ let flatten_atom c a =
       | Less _ -> (Less (x, y), evs)
       | _ -> (At_most (x, y), evs))
 
-let variant (fa : fact) =
-  let seen = ref [] in
-  let rec go = function
-    | Var v -> (
-        match List.assoc_opt v.id !seen with
-        | Some i -> Var { v with name = ""; id = i }
-        | None ->
-            let i = -(List.length !seen + 1) in
-            seen := (v.id, i) :: !seen;
-            Var { v with name = ""; id = i })
-    | Apply (f, ts) -> Apply (f, List.map go ts)
-    | t -> t
-  in
-  (fa.pred, List.map go fa.args)
-
-let rename_apart vs =
-  List.map (fun (v : var) -> (v, Var (fresh v.name v.sort))) vs
-
-(** {1 What is complete} *)
-
-let rec preds_in = function
-  | Atom (Holds f) -> [ f.pred ]
-  | Atom _ -> []
-  | Not f | Forall (_, f) | Exists (_, f) -> preds_in f
-  | And fs | Or fs -> List.concat_map preds_in fs
-  | Implies (a, b) | Iff (a, b) -> preds_in a @ preds_in b
-
-(** The predicates whose absence must be complete for [ps] to be: [ps] and what
-    their rules read as true. *)
-let reached c ps =
-  let rec go seen = function
-    | [] -> seen
-    | p :: rest when List.mem p seen -> go seen rest
-    | p :: rest ->
-        let reads =
-          List.concat_map
-            (fun (r : rule) ->
-              if r.conclude.positive && r.conclude.about.pred = p then
-                List.filter_map
-                  (fun (k : condition) ->
-                    match k with
-                    | { wanted = true; atom = Holds f } -> Some f.pred
-                    | _ -> None)
-                  r.given
-              else [])
-            c.m.theory.rules
-        in
-        go (p :: seen) (rest @ reads)
-  in
-  go [] ps
+let variant = U.variant
+let rename_apart = U.rename_apart
 
 (** {1 Expanding a goal} *)
 
@@ -522,7 +474,20 @@ and fill c t =
 
 (** The states that follow from the first goal that is ready. *)
 and expand c run ~cap st : state list =
-  match List.find_opt (ready c st) st.goals with
+  (* An open predicate is read last: where another condition fails, what is not
+     known of it cannot matter (L12). *)
+  let is_open g =
+    match g.kind with
+    | Form (Atom (Holds f)) -> List.mem f.pred c.m.known.open_preds
+    | _ -> false
+  in
+  let can = List.filter (ready c st) st.goals in
+  let first =
+    match List.find_opt (fun g -> not (is_open g)) can with
+    | Some g -> Some g
+    | None -> List.nth_opt can 0
+  in
+  match first with
   | None -> enumerate c run st
   | Some g -> (
       match g.kind with
@@ -768,10 +733,9 @@ and decide c f : decision =
                   }
             | None, Searched_everything, _ -> (
                 let read =
-                  reached c
-                    (List.filter_map
-                       (function O.Complete_pred p -> Some p | _ -> None)
-                       used)
+                  List.filter_map
+                    (function O.Complete_pred p -> Some p | _ -> None)
+                    used
                 in
                 match
                   List.find_opt (fun p -> List.mem p c.m.known.open_preds) read
@@ -783,9 +747,7 @@ and decide c f : decision =
                         bindings = [];
                         derivation =
                           { claim = f; holds = false; because = Not_derivable };
-                        rests_on =
-                          union used
-                            (List.map (fun p -> O.Complete_pred p) read);
+                        rests_on = used;
                       })
             | None, Stopped l, _ -> Undecided [ O.Search_stopped l ]
             | None, Unsettled why, _ -> Undecided why))

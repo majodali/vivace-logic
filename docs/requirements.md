@@ -78,9 +78,10 @@ As OCaml types: `lib/logic.ml`. The other parts of §2 are
   stopped by a limit. Only the first, with complete knowledge, can give
   "false" (§6).
 - R10. Each answer carries its bindings and a derivation. A small checker
-  that shares no code with the search confirms the derivation. The one
-  step it cannot confirm by itself is "not derivable", which rests on the
-  search having covered everything.
+  that shares no code with the search confirms the derivation. It confirms
+  "not derivable" where the derivation says how each rule fails (L12), and
+  otherwise takes it on trust, as resting on a search having covered
+  everything.
 - R11. A derivation tells stated facts from derived ones (F21).
 
 **Transform**
@@ -162,8 +163,12 @@ needs, enters as evaluated predicates over known values.
    from the formula in negation normal form and simplified. Where nothing
    bounds it, the values that known facts mention are tried for an example or
    counterexample, and otherwise it is unknown.
-3. "Not derivable" rests on the completeness of the predicate and of
-   everything its rules read. The result lists all of these.
+3. *Ruled, L12.* "Not derivable" rests on what shows each rule to fail, and
+   the result says how each does. If working that out takes more than 5,000
+   steps, the result falls back to the completeness of the predicate and of
+   everything its rules read, with no explanation, and the checker takes it
+   on trust. Search rests on what it read, reads open predicates last, and
+   does not explain a "no"; its list can be longer than evaluation's.
 4. A predicate concluded where its own absence is read as false, directly
    or around a cycle, is refused, unless that predicate is marked open.
 5. If the limit on derived facts is reached, no absence is read as false
@@ -171,6 +176,11 @@ needs, enters as evaluated predicates over known values.
 6. Inside a rule's conditions a fact that is both true and false counts as
    true. A contradiction is reported when it is asked about, and by
    `Model.contradictions`.
+
+**Corrected (2026-12-29).**
+
+- Where a fact not known led to another round a cycle of rules, the second
+  was read as false. Facts not known are now carried round the cycle.
 
 **Corrected in review (2026-12-21).**
 
@@ -216,10 +226,8 @@ derivations (R10) is not built.
    (`not for every` to `for some ... not`, `not (if a then b)` to `a and not
    b`), which holds in three-valued logic too. So a "for every" over dates is
    gone through on what its guard binds, as in evaluation (§8, point 2).
-4. A "no" rests on the completeness of the predicates the search read, what
-   their rules read, and the sorts it went through thing by thing. This is
-   narrower than evaluation's list, which counts every sort a rule ranges
-   over.
+4. A "no" rests on the completeness of the predicates the search read and
+   the sorts it went through thing by thing (L12).
 5. A condition whose variables nothing binds is tried for every listed
    thing of their sort. Where the sort is not listed, the branch is
    unsettled, and the search ends `Unsettled` rather than covering
@@ -248,10 +256,15 @@ derivations (R10) is not built.
   works out as claimed; each part of "and", "or", "not", "implies", "if and
   only if" is what that connective needs; an example is an instance of its
   quantifier; going through every case covers every listed thing.
-- Taken on trust and given back: "not derivable", and "for every" or "for
-  some" gone through on things that are not listed (dates on a guard).
+- "Not derivable" is confirmed where each rule is shown to fail (L12): no
+  stated fact is left out, no rule that could conclude it is left out, and
+  each condition named does fail. Referring back round a cycle is accepted
+  only inside the explanation of the same fact, and never through a "not".
+- Taken on trust and given back: "not derivable" from search, which does not
+  explain it, and "for every" or "for some" gone through on things that are
+  not listed (dates).
 - `test/run.ml` confirms every derivation that evaluation and search show,
-  and refuses five tampered ones.
+  and refuses nine tampered ones.
 
 **Chosen in building, open to correction.**
 

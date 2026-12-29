@@ -67,7 +67,14 @@ let garden_dug =
 let garden_verdict =
   let dug b = holds "dug" [ c b ] and sown b = holds "sown" [ c b ] in
   let not_dug =
-    Outcome.{ claim = dug "south"; holds = false; because = Not_derivable }
+    Outcome.
+      {
+        claim = dug "south";
+        holds = false;
+        because =
+          Ruled_out
+            { pattern = fact "dug" [ c "south" ]; but = []; ways = Some [] };
+      }
   in
   let ready = And [ dug "south"; sown "south" ] in
   Outcome.(
@@ -471,3 +478,30 @@ let bounded =
     some (fun d -> Not (Implies (expires d, Not (late d))));
     every (fun d -> late d);
   ]
+
+(** {1 A fact not known, round a cycle of rules}
+
+    [p] is not known, since [u] is open, and [q] follows from [p]: so [q] is not
+    known either, though the two rules lean on each other. *)
+
+let round_a_cycle =
+  let x = Var (fresh "x" person) in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = [ const "a" "person" ];
+        preds =
+          [ pred "p" [ person ]; pred "q" [ person ]; pred "u" [ person ] ];
+      };
+    rules =
+      [
+        rule "q if p" "q" [ x ] [ if_ "p" [ x ] ];
+        rule "p if q" "p" [ x ] [ if_ "q" [ x ] ];
+        rule "p unless u" "p" [ x ] [ no (Holds (fact "u" [ x ])) ];
+      ];
+    constraints = [];
+  }
+
+let round_a_cycle_known open_preds =
+  knowing ~things:[ ("person", [ c "a" ]) ] ~open_preds []

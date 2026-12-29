@@ -55,6 +55,7 @@ The eleven rulings are in [decisions.md](decisions.md). In short:
 | L9 | A rule may conclude a negative; contradictions are checked for |
 | L10 | An interpretation may mark a sort or predicate open |
 | L11 | A variable that cannot be listed is bounded by what the formula means, not how it is written; unknown where nothing bounds it |
+| L12 | A "no" names one failing condition for each rule, and rests only on what shows it to fail |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;
@@ -68,7 +69,7 @@ that further work will validate them.
 | `lib/logic.ml` | The logic model: sorts, values, symbols (constructor or function), terms, formulas, rules, constraints, theories, queries. Bound variables are positions (locally nameless). `forall` and `exists` build with named binders; `equal` ignores bound names; `instantiate`, `substitute`, `free_vars` |
 | `lib/interpretation.ml` | What an application knows: listed things per sort, stated facts (positive or negative), function values, open sorts and predicates |
 | `lib/strategy.ml` | The adjunct strategy model: order (depth-first, breadth-first, iterative deepening), limits, `remember`; the default for yes-or-no questions |
-| `lib/outcome.ml` | Results: derivations (stated, by rule, worked out, not derivable, from parts, instance, every instance), answers with bindings and assumptions, lazy answer streams, verdicts (true, false, contradiction, unknown with reasons) |
+| `lib/outcome.ml` | Results: derivations (stated, by rule, worked out, not derivable, ruled out rule by rule, from parts, instance, every instance), answers with bindings and assumptions, lazy answer streams, verdicts (true, false, contradiction, unknown with reasons) |
 | `lib/check.ml` | The sort checker (R1) for signatures, theories, interpretations, closed formulas and queries |
 | `lib/model.ml` | Evaluation. Facts are worked out bottom-up, by strata, then a closed formula is evaluated to a verdict with its derivation and what it rests on |
 | `lib/unify.ml` | Unification (R6): occurs check, sorts, and why it fails |
@@ -89,7 +90,9 @@ How evaluation works (`lib/model.ml`):
    every rule concluding them can find all its instances.
 4. Saturate each component in order, three-valued: a rule instance whose
    conditions are unknown leaves its conclusion unknown.
-5. Evaluate the formula, Kleene-style, recording a derivation.
+   Every fact comes first, then what is not known, from nothing up.
+5. Evaluate the formula, Kleene-style, recording a derivation. A fact that is
+   not derived is ruled out rule by rule (L12).
    Quantifiers go through listed things or, where the sort is not listed,
    the things that could affect the answer (L11).
 
@@ -101,20 +104,13 @@ in building it: requirements §9.
 
 ## 4. Open, awaiting the maintainer's view
 
-Four choices made in building (requirements §8) wait for a ruling. Each has
+Three choices made in building (requirements §8) wait for a ruling. Each has
 its options, their costs and a recommendation. Until a ruling, the code keeps
 the first option of each, which is what is built.
 
 **4.1** is ruled: L11.
 
-**4.2 What "not derivable" rests on.**
-- (a) As built: the completeness of the predicate and of everything its
-  rules read, all listed. Cost: long lists.
-- (b) The predicate alone, the rest left for a reader to work out. Cost: a
-  result no longer says everything it rests on.
-
-  *Recommended:* (a). The summary view of derivations (step 5.3) can fold
-  the list without dropping it.
+**4.2** is ruled: L12.
 
 **4.3 The limit on derived facts.**
 - (a) As built: once reached, no absence anywhere is read as false. Cost:
@@ -157,7 +153,7 @@ the checker of derivations (R10), a summary view, and the basic
 transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
-1. **Rulings on §4.** Four points left. 4.4 and 4.5 change what evaluation
+1. **Rulings on §4.** Three points left. 4.4 and 4.5 change what evaluation
    gives; the others only confirm what is built.
 2. **Property tests.** Random formulas over the acceptance signatures:
    evaluation kept by simplification and negation normal form; search and

@@ -89,3 +89,24 @@ let unify_all sg s ts us =
 
 (** The bindings of [vs], as they stand in [s]. *)
 let bindings s (vs : var list) = List.map (fun v -> (v, apply s (Var v))) vs
+
+(** A fact with its variables named by their order, so that two that differ only
+    in their variables are the same. *)
+let variant (fa : fact) =
+  let seen = ref [] in
+  let rec go = function
+    | Var v -> (
+        match List.assoc_opt v.id !seen with
+        | Some i -> Var { v with name = ""; id = i }
+        | None ->
+            let i = -(List.length !seen + 1) in
+            seen := (v.id, i) :: !seen;
+            Var { v with name = ""; id = i })
+    | Apply (f, ts) -> Apply (f, List.map go ts)
+    | t -> t
+  in
+  (fa.pred, List.map go fa.args)
+
+(** Fresh variables to stand for these. *)
+let rename_apart vs =
+  List.map (fun (v : var) -> (v, Var (fresh v.name v.sort))) vs

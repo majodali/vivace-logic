@@ -6,6 +6,7 @@
 
 open Logic
 module O = Outcome
+module U = Unify
 
 type tri = T | F | U
 type key = string * term list
@@ -20,6 +21,18 @@ type t = {
       (** facts some rule might conclude, but on conditions not known *)
   unreadable : (string, O.unknown) Hashtbl.t;
       (** predicates whose absence cannot be read as false, and why *)
+  settled : (string, unit) Hashtbl.t;
+      (** predicates with every fact that can be derived of them derived *)
+  matches : (key, fact list) Hashtbl.t;  (** those that match a pattern *)
+  listed : (string, fact list) Hashtbl.t;
+      (** the facts of a settled predicate, true or not known *)
+  absences : (key, (O.absence * O.assumption list) option) Hashtbl.t;
+      (** patterns already ruled out, or found not to be *)
+  mutable path : key list;  (** patterns being ruled out, innermost first *)
+  mutable assumed : key list;  (** those of [path] referred back to *)
+  mutable truth_only : bool;
+      (** while rules are tried: whether an absence need not be explained *)
+  mutable steps : int;  (** taken in ruling out the outermost *)
   mutable stopped : bool;
   limit : int;
 }
@@ -33,6 +46,12 @@ type r = {
 
 exception Contradicted of entry * entry
 exception Unresolved of term
+exception Not_ruled_out
+exception Too_many_steps
+
+(** Steps taken to say why one fact is absent, before settling for saying only
+    that it is. *)
+let most_steps = 5_000
 
 let union a b = List.sort_uniq compare (a @ b)
 let fact_formula (p, args) = Atom (Holds { pred = p; args })
@@ -76,7 +95,8 @@ let unknown why =
 
 let deriv r = Option.get r.d
 
-(** What reading [p]'s absence as false rests on: that it is complete, and so is
+(** What reading [p]'s absence as false could rest on at most, used where why a
+    fact is absent takes too long to work out: that it is complete, and so is
     everything the rules that conclude it read, and every sort they go through
     thing by thing. Open predicates are left out: their absence is never read as
     false. *)
@@ -134,20 +154,60 @@ let depends m p =
   in
   go [] [ p ]
 
-let lookup m strict key =
-  match (Hashtbl.find_opt m.pos key, Hashtbl.find_opt m.neg key) with
-  | Some p, Some n when strict -> raise (Contradicted (p, n))
-  | Some e, _ -> { truth = T; d = Some e.d; rests = e.rests; why = [] }
-  | None, Some e -> { truth = F; d = Some e.d; rests = e.rests; why = [] }
-  | None, None -> (
-      match Hashtbl.find_opt m.unk key with
-      | Some why -> unknown why
-      | None -> (
-          let p = fst key in
-          match Hashtbl.find_opt m.unreadable p with
-          | Some why -> unknown [ why ]
-          | None when m.stopped -> unknown [ O.Search_stopped Facts ]
-          | None -> known F (fact_formula key) Not_derivable (depends m p)))
+(** {2 Rules} *)
+
+let positives (r : rule) =
+  List.filter_map
+    (fun (c : condition) ->
+      match c with { wanted = true; atom = Holds f } -> Some f | _ -> None)
+    r.given
+
+let rec has_function m = function
+  | Apply (f, ts) -> (
+      match find_func m f with
+      | Some { role = Function; _ } -> true
+      | _ -> List.exists (has_function m) ts)
+  | _ -> false
+
+let rule_vars (r : rule) =
+  let fs =
+    Atom (Holds r.conclude.about)
+    :: List.map (fun (c : condition) -> Atom c.atom) r.given
+  in
+  List.fold_left (fun acc f -> List.fold_left term_vars acc (terms_of f)) [] fs
+
+let listed_complete m = function
+  | Named s ->
+      List.mem_assoc s m.known.things && not (List.mem s m.known.open_sorts)
+  | Value _ -> false
+
+let rec has_bound = function
+  | Bound _ -> true
+  | Apply (_, ts) -> List.exists has_bound ts
+  | _ -> false
+
+(** An atom with fresh variables where its bound ones stand. *)
+let opened m (fa : fact) =
+  let vars = Hashtbl.create 4 in
+  let rec go sort t =
+    match t with
+    | Bound i -> (
+        match Hashtbl.find_opt vars i with
+        | Some v -> v
+        | None ->
+            let v = Var (fresh "x" sort) in
+            Hashtbl.add vars i v;
+            v)
+    | t when not (has_bound t) -> norm m t
+    | Apply (f, ts) -> (
+        match find_func m f with
+        | Some { role = Constructor; takes; _ } ->
+            Apply (f, List.map2 go takes ts)
+        | _ -> Var (fresh "x" sort))
+    | t -> t
+  in
+  let p = Option.get (Check.find_pred m.theory.signature fa.pred) in
+  { fa with args = List.map2 go p.over fa.args }
 
 (** {2 Quantifiers over a sort that is not listed (L11)}
 
@@ -171,11 +231,6 @@ let within xs rests =
   }
 
 let not_bounded gaps = { within = None; gaps; always = false }
-
-let rec has_bound = function
-  | Bound _ -> true
-  | Apply (_, ts) -> List.exists has_bound ts
-  | _ -> false
 
 (** The closed term that an equality gives bound variable [d], if it does. *)
 let equated d x y =
@@ -395,15 +450,21 @@ and extent m strict nothing d f =
       | T -> { none with always = true }
       | U -> not_bounded r.why)
   | Atom (Holds a) -> (
-      match (m.stopped, Hashtbl.find_opt m.unreadable a.pred) with
-      | true, _ -> not_bounded [ Search_stopped Facts ]
-      | false, Some why -> not_bounded [ why ]
-      | false, None ->
-          let found = stood_for m d a (keys m.pos @ keys m.unk) in
-          (* Where [d] does not stand in the atom, it only rules everything out
-             when no fact agrees with it. *)
-          if List.mem [] found then none
-          else within (List.concat found) (depends m a.pred))
+      let found = stood_for m d a (keys m.pos @ keys m.unk) in
+      let bounded rests =
+        (* Where [d] does not stand in the atom, it only rules everything out
+           when no fact agrees with it. *)
+        if List.mem [] found then none else within (List.concat found) rests
+      in
+      if m.stopped then not_bounded [ Search_stopped Facts ]
+      else
+        match absent m (opened m a) with
+        | Some (_, rests) -> bounded rests
+        | None -> (
+            match Hashtbl.find_opt m.unreadable a.pred with
+            | Some why -> not_bounded [ why ]
+            | None -> bounded (depends m a.pred))
+        | exception Unresolved t -> not_bounded [ No_value t ])
   | Atom (Equal (x, y)) when x = y -> { none with always = true }
   | Atom (Equal (x, y)) -> (
       match equated d x y with
@@ -453,32 +514,232 @@ and extent m strict nothing d f =
       else { none with always = e.always }
   | _ -> none
 
-(** {1 Working out the rules} *)
+and lookup m strict key =
+  match (Hashtbl.find_opt m.pos key, Hashtbl.find_opt m.neg key) with
+  | Some p, Some n when strict -> raise (Contradicted (p, n))
+  | Some e, _ -> { truth = T; d = Some e.d; rests = e.rests; why = [] }
+  | None, Some e -> { truth = F; d = Some e.d; rests = e.rests; why = [] }
+  | None, None -> (
+      let p = fst key in
+      match (Hashtbl.find_opt m.unk key, Hashtbl.find_opt m.unreadable p) with
+      | Some why, _ -> unknown why
+      | None, Some why when m.stopped -> unknown [ why ]
+      | None, None when m.stopped -> unknown [ O.Search_stopped Facts ]
+      | None, None when m.truth_only ->
+          known F (fact_formula key) Not_derivable []
+      | None, unreadable -> (
+          match absent m { pred = p; args = snd key } with
+          | Some (a, rests) -> known F (fact_formula key) (Ruled_out a) rests
+          | None -> (
+              match unreadable with
+              | Some why -> unknown [ why ]
+              | None -> known F (fact_formula key) Not_derivable (depends m p)))
+      )
 
-let positives (r : rule) =
-  List.filter_map
-    (fun (c : condition) ->
-      match c with { wanted = true; atom = Holds f } -> Some f | _ -> None)
-    r.given
+(** {2 Ruling out (L12)}
 
-let rec has_function m = function
-  | Apply (f, ts) -> (
-      match find_func m f with
-      | Some { role = Function; _ } -> true
-      | _ -> List.exists (has_function m) ts)
-  | _ -> false
+    Why nothing matching a pattern is true, but for the facts known: each rule
+    that could conclude another has a condition that fails. What that rests on
+    is only what was used to show it. Going round a cycle of rules derives
+    nothing, so a pattern met inside its own explanation is referred back to. *)
 
-let rule_vars (r : rule) =
-  let fs =
-    Atom (Holds r.conclude.about)
-    :: List.map (fun (c : condition) -> Atom c.atom) r.given
+(** [None] where it cannot be ruled out, or took too many steps. *)
+and absent m (fa : fact) =
+  if List.mem fa.pred m.known.open_preds || not (Hashtbl.mem m.settled fa.pred)
+  then None
+  else if m.path <> [] then ruled_out m fa
+  else
+    let truth_only = m.truth_only in
+    m.truth_only <- false;
+    m.steps <- 0;
+    m.assumed <- [];
+    let found =
+      try ruled_out m fa
+      with Too_many_steps ->
+        m.path <- [];
+        None
+    in
+    m.truth_only <- truth_only;
+    found
+
+(** The known facts that match a pattern, true or not known to be false. Of a
+    settled predicate, so they are found once. *)
+and instances m (fa : fact) =
+  if List.for_all ground fa.args then
+    let k = (fa.pred, fa.args) in
+    if Hashtbl.mem m.pos k || Hashtbl.mem m.unk k then [ fa ] else []
+  else
+    let remember table key find =
+      match Hashtbl.find_opt table key with
+      | Some xs -> xs
+      | None ->
+          let xs = find () in
+          Hashtbl.replace table key xs;
+          xs
+    in
+    if not (Hashtbl.mem m.settled fa.pred) then []
+    else
+      remember m.matches (U.variant fa) (fun () ->
+          remember m.listed fa.pred (fun () ->
+              keys m.pos @ keys m.unk
+              |> List.filter (fun (p, _) -> p = fa.pred)
+              |> List.sort_uniq compare
+              |> List.map (fun (pred, args) : fact -> { pred; args }))
+          |> List.filter (fun (f : fact) ->
+              Result.is_ok
+                (U.unify_all m.theory.signature U.empty fa.args f.args)))
+
+and ruled_out m fa =
+  let key = U.variant fa in
+  match Hashtbl.find_opt m.absences key with
+  | Some found ->
+      (* The same pattern, with the variables named as they are here. *)
+      Option.map
+        (fun ((a : O.absence), r) -> ({ a with pattern = fa }, r))
+        found
+  | None ->
+      let but = instances m fa in
+      if List.mem key m.path then (
+        m.assumed <- key :: m.assumed;
+        Some ({ O.pattern = fa; but; ways = None }, []))
+      else (
+        m.steps <- m.steps + 1;
+        if m.steps > most_steps then raise Too_many_steps;
+        let outer = m.assumed and path = m.path in
+        m.assumed <- [];
+        m.path <- key :: path;
+        let found =
+          match each_rule_fails m fa but with
+          | ways, rests ->
+              Some
+                ( { O.pattern = fa; but; ways = Some ways },
+                  union [ O.Complete_pred fa.pred ] rests )
+          | exception Not_ruled_out -> None
+        in
+        m.path <- path;
+        (* What leans on a pattern still being ruled out holds only with it. *)
+        let leans = List.filter (( <> ) key) m.assumed in
+        if leans = [] || found = None then Hashtbl.replace m.absences key found;
+        m.assumed <- List.sort_uniq compare (leans @ outer);
+        found)
+
+and each_rule_fails m fa but =
+  let rests = ref [] in
+  let ways =
+    List.filter_map
+      (fun (r : rule) ->
+        if not (r.conclude.positive && r.conclude.about.pred = fa.pred) then
+          None
+        else if
+          List.exists (has_function m)
+            (r.conclude.about.args
+            @ List.concat_map (fun (f : fact) -> f.args) (positives r))
+        then raise Not_ruled_out
+        else
+          let vars = rule_vars r in
+          let ren = U.rename_apart vars in
+          let head = List.map (substitute_term ren) r.conclude.about.args in
+          match U.unify_all m.theory.signature U.empty fa.args head with
+          | Error _ -> None
+          | Ok s ->
+              let conditions =
+                List.mapi
+                  (fun i (c : condition) ->
+                    match substitute ren (Atom c.atom) with
+                    | Atom a -> (i, c.wanted, a)
+                    | _ -> assert false)
+                  r.given
+              in
+              Some (r.rule_name, fails m but rests ren head conditions s))
+      m.theory.rules
   in
-  List.fold_left (fun acc f -> List.fold_left term_vars acc (terms_of f)) [] fs
+  (ways, !rests)
 
-let listed_complete m = function
-  | Named s ->
-      List.mem_assoc s m.known.things && not (List.mem s m.known.open_sorts)
-  | Value _ -> false
+(** How a rule fails, its variables standing as in [s]. The first condition that
+    fails, in the rule's own order, is the one given. *)
+and fails m but rests ren head conditions s =
+  let use r = rests := union !rests r in
+  let gives = List.map (U.apply s) head in
+  if List.exists (fun (f : fact) -> f.args = gives) but then O.Already
+  else
+    (* Each condition: failing, bounded to some facts, or neither. *)
+    let look (i, wanted, a) =
+      let f = U.apply_formula s (Atom a) in
+      let closed = free_vars f = [] in
+      match (f, wanted) with
+      | Atom (Holds fa), true when not closed -> (
+          if
+            (* Why there are no others is worked out only if this one is used. *)
+            instances m fa <> []
+          then `Within (i, fa)
+          else
+            match absent m fa with
+            | Some (a, r) -> `Fails (O.Matching (i, a, []), r)
+            | None -> `Neither)
+      | _ when not closed -> `Neither
+      | _ -> (
+          let r = eval m false (if wanted then f else Not f) in
+          match r.truth with
+          | F -> `Fails (O.Fails (i, deriv r), r.rests)
+          | _ -> `Neither)
+    in
+    let rec first seen = function
+      | [] -> Error (List.rev seen)
+      | c :: cs -> (
+          match look c with
+          | `Fails (why, r) -> Ok (why, r)
+          | `Within w -> first (w :: seen) cs
+          | `Neither -> first seen cs)
+    in
+    let bounded = function
+      | Ok _ as failed -> failed
+      | Error within ->
+          Error
+            (List.find_map
+               (fun (i, fa) ->
+                 Option.map (fun (a, r) -> (i, a, r)) (absent m fa))
+               within)
+    in
+    match bounded (first [] conditions) with
+    | Ok (why, r) ->
+        use r;
+        why
+    | Error (Some (i, a, r)) ->
+        use r;
+        let _, _, atom = List.find (fun (j, _, _) -> j = i) conditions in
+        let args = match atom with Holds f -> f.args | _ -> assert false in
+        let others = List.filter (fun (j, _, _) -> j <> i) conditions in
+        Matching
+          ( i,
+            a,
+            List.map
+              (fun (f : fact) ->
+                match U.unify_all m.theory.signature s args f.args with
+                | Ok s -> fails m but rests ren head others s
+                | Error _ -> assert false)
+              a.but )
+    | Error None -> (
+        let free ((_, t) : var * term) =
+          match U.apply s t with
+          | Var v when listed_complete m v.sort -> Some v
+          | _ -> None
+        in
+        match
+          List.find_map (fun b -> Option.map (fun v -> (fst b, v)) (free b)) ren
+        with
+        | Some (own, ({ sort = Named n; _ } as v)) ->
+            use [ O.Complete_sort n ];
+            Each_of
+              ( own,
+                List.map
+                  (fun x ->
+                    ( x,
+                      fails m but rests ren head conditions (U.Ids.add v.id x s)
+                    ))
+                  (List.assoc n m.known.things) )
+        | _ -> raise Not_ruled_out)
+
+(** {1 Working out the rules} *)
 
 (** Why a rule cannot find every instance that might fire, if it cannot. *)
 let obstacle m (r : rule) =
@@ -656,13 +917,19 @@ let fire m seen (r : rule) =
     (fun s ->
       if count m > m.limit then m.stopped <- true
       else
-        let rs =
-          List.map
-            (fun (c : condition) ->
-              let f = if c.wanted then Atom c.atom else Not (Atom c.atom) in
-              eval m false (substitute s f))
-            r.given
+        let tried truth_only =
+          m.truth_only <- truth_only;
+          let rs =
+            List.map
+              (fun (c : condition) ->
+                let f = if c.wanted then Atom c.atom else Not (Atom c.atom) in
+                eval m false (substitute s f))
+              r.given
+          in
+          m.truth_only <- false;
+          rs
         in
+        let rs = tried true in
         match
           List.map (fun t -> norm m (substitute_term s t)) r.conclude.about.args
         with
@@ -673,6 +940,8 @@ let fire m seen (r : rule) =
             if List.for_all (fun x -> x.truth = T) rs then (
               if not (Hashtbl.mem table key) then (
                 changed := true;
+                (* Only what is derived needs its reasons. *)
+                let rs = tried false in
                 Hashtbl.replace table key
                   {
                     d =
@@ -708,12 +977,13 @@ let saturate m (component : node list) =
       m.theory.rules
   in
   let mine (p, _) = List.mem (p, true) component in
-  let unk_keys () =
+  let unknowns () =
     List.sort compare
-      (Hashtbl.fold (fun k _ acc -> if mine k then k :: acc else acc) m.unk [])
+      (Hashtbl.fold
+         (fun k why acc -> if mine k then (k, why) :: acc else acc)
+         m.unk [])
   in
-  let continue = ref (rules <> []) in
-  while !continue && not m.stopped do
+  let round () =
     let seen = Hashtbl.create 16 in
     let add (p, args) _ =
       Hashtbl.replace seen p
@@ -721,13 +991,27 @@ let saturate m (component : node list) =
     in
     Hashtbl.iter add m.pos;
     Hashtbl.iter add m.unk;
-    let before = unk_keys () in
-    List.iter (fun k -> Hashtbl.remove m.unk k) before;
-    let changed =
-      List.fold_left (fun acc r -> fire m seen r || acc) false rules
-    in
-    continue := changed || unk_keys () <> before
-  done
+    List.fold_left (fun acc r -> fire m seen r || acc) false rules
+  in
+  let clear () =
+    List.iter (fun (k, _) -> Hashtbl.remove m.unk k) (unknowns ())
+  in
+  (* First every fact, true or false. *)
+  while (not m.stopped) && round () do
+    clear ()
+  done;
+  (* Then what is not known, from nothing up: a fact not known makes what
+     follows from it so in the next round, round a cycle of rules too. *)
+  clear ();
+  let continue = ref (rules <> []) in
+  while !continue && not m.stopped do
+    let before = unknowns () in
+    let changed = round () in
+    continue := changed || unknowns () <> before
+  done;
+  List.iter
+    (fun (p, positive) -> if positive then Hashtbl.replace m.settled p ())
+    component
 
 (** {1 Building} *)
 
@@ -744,6 +1028,14 @@ let build ?(limit = 100_000) (theory : theory) (known : Interpretation.t) =
           neg = Hashtbl.create 64;
           unk = Hashtbl.create 16;
           unreadable = Hashtbl.create 16;
+          settled = Hashtbl.create 16;
+          listed = Hashtbl.create 16;
+          matches = Hashtbl.create 64;
+          absences = Hashtbl.create 64;
+          path = [];
+          assumed = [];
+          truth_only = false;
+          steps = 0;
           stopped = false;
           limit;
         }
@@ -825,6 +1117,8 @@ let build ?(limit = 100_000) (theory : theory) (known : Interpretation.t) =
       | [] ->
           readability m;
           List.iter (saturate m) comps;
+          (* A negative derived late can rule out what could not be before. *)
+          Hashtbl.reset m.absences;
           Ok m)
 
 (** {1 Asking} *)

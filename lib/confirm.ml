@@ -3,10 +3,10 @@
     or evaluation: it reads only the logic model, the interpretation and the
     outcome types.
 
-    One kind of step it cannot confirm alone: that something is not derivable,
-    which rests on a search having covered everything. The same holds of a "for
-    every" gone through on a list it cannot check is complete. Those are given
-    back as taken on trust. *)
+    That something is not derivable it confirms where the derivation says how
+    each rule fails ([Ruled_out]). Where it says only that a whole search found
+    nothing, it cannot; nor can it a "for every" gone through on a list it
+    cannot check is complete. Those are given back as taken on trust. *)
 
 open Logic
 module O = Outcome
@@ -17,7 +17,16 @@ type trusted =
   | Not_derived of formula  (** "not derivable": a whole search found nothing *)
   | Range of formula  (** a quantifier over things it cannot list *)
 
-type ctx = { theory : theory; known : Interpretation.t }
+type pattern = string * term list
+
+type ctx = {
+  theory : theory;
+  known : Interpretation.t;
+  mutable confirmed : ((pattern * fact list) * (string * O.failure) list) list;
+      (** absences that hold by themselves *)
+  mutable leans : (pattern * fact list) list;
+      (** those referred back to, from inside their own explanation *)
+}
 
 exception Refused of fault
 
@@ -57,6 +66,59 @@ let rec worked_out c = function
 let values c f = map_terms (fun _ -> value c) f
 let same c a b = equal (values c a) (values c b)
 
+(** {1 Matching} *)
+
+let rec walk s = function
+  | Var v as t -> (
+      match List.assoc_opt v.id s with Some t' -> walk s t' | None -> t)
+  | t -> t
+
+let rec apply s t =
+  match walk s t with
+  | Apply (f, ts) -> Apply (f, List.map (apply s) ts)
+  | t -> t
+
+let rec within v s t =
+  match walk s t with
+  | Var w -> w.id = v
+  | Apply (_, ts) -> List.exists (within v s) ts
+  | _ -> false
+
+(** What the variables of two lists of terms must be for the lists to be the
+    same, if they can be. The terms hold no [Function]. *)
+let rec matching s ts us =
+  match (ts, us) with
+  | [], [] -> Some s
+  | t :: ts, u :: us -> (
+      let next =
+        match (walk s t, walk s u) with
+        | Var v, Var w when v.id = w.id -> Some s
+        | Var v, t | t, Var v ->
+            if within v.id s t then None else Some ((v.id, t) :: s)
+        | Apply (f, xs), Apply (g, ys) when f = g -> matching s xs ys
+        | Literal x, Literal y when x = y -> Some s
+        | _ -> None
+      in
+      match next with Some s -> matching s ts us | None -> None)
+  | _ -> None
+
+(** A pattern with its variables numbered in order. *)
+let numbered (f : fact) : pattern =
+  let seen = ref [] in
+  let rec go = function
+    | Var v ->
+        if not (List.mem v.id !seen) then seen := !seen @ [ v.id ];
+        let rec place i = function
+          | x :: r -> if x = v.id then i else place (i + 1) r
+          | [] -> assert false
+        in
+        Bound (place 0 !seen)
+    | Apply (f, ts) -> Apply (f, List.map go ts)
+    | t -> t
+  in
+  let args = List.map go f.args in
+  (f.pred, args)
+
 (** {1 Steps} *)
 
 let push_not = function
@@ -87,9 +149,9 @@ let computed c at = function
   | At_most (a, b) -> compare_values at (value c a) (value c b) <= 0
   | Holds _ -> refuse at "a fact is stated or derived, not worked out."
 
-let rec check c trusted (d : O.derivation) =
+let rec check ?(path = []) c trusted (d : O.derivation) =
   let at = d.claim in
-  let sub = check c trusted in
+  let sub d = check c trusted d in
   let expect (d' : O.derivation) claim holds =
     if not (same c d'.claim claim) then
       refuse at "a part shows %s where %s is wanted." (Show.formula d'.claim)
@@ -121,6 +183,14 @@ let rec check c trusted (d : O.derivation) =
       if d.holds then
         refuse at "\"not derivable\" shows a claim false, not true.";
       trusted := Not_derived d.claim :: !trusted
+  | Ruled_out a -> (
+      if d.holds then
+        refuse at "\"not derivable\" shows a claim false, not true.";
+      match values c d.claim with
+      | Atom (Holds f) when f = a.pattern && a.but = [] ->
+          absence path c trusted a
+      | _ ->
+          refuse at "what is shown not derivable is %s." (Show.fact a.pattern))
   | By_rule { rule; bindings; conditions } -> (
       match
         List.find_opt (fun (r : rule) -> r.rule_name = rule) c.theory.rules
@@ -261,11 +331,156 @@ let rec check c trusted (d : O.derivation) =
       | Forall (b, body), true -> expect (one ()) (Exists (b, Not body)) false
       | _ -> refuse at "nothing settles it so.")
 
+(** That nothing matching the pattern is true but the instances given. [path]
+    holds the patterns whose explanation this is part of. A fact is derived in
+    some finite number of steps, so the first to be derived against such an
+    explanation cannot lean on it: referring back is sound. *)
+and absence path c trusted (a : O.absence) =
+  let at = Atom (Holds a.pattern) in
+  let key = (numbered a.pattern, a.but) in
+  if List.mem a.pattern.pred c.known.open_preds then
+    refuse at "%S is open: its absence cannot be read as false." a.pattern.pred;
+  match a.ways with
+  | None ->
+      if not (List.mem key path) then
+        refuse at "it is not part of its own explanation, and none is given.";
+      c.leans <- key :: c.leans
+  | Some ways when List.exists (fun (k, w) -> w == ways && k = key) c.confirmed
+    ->
+      ()
+  | Some ways ->
+      let sorted f = List.map (value c) f in
+      List.iter
+        (fun (st : Interpretation.stated) ->
+          let f = st.fact.about in
+          let args = sorted f.args in
+          if
+            st.fact.positive && f.pred = a.pattern.pred
+            && matching [] a.pattern.args args <> None
+            && not (List.mem { f with args } a.but)
+          then refuse at "%s is stated, and is left out." (Show.fact f))
+        c.known.facts;
+      let outer = c.leans in
+      c.leans <- [];
+      List.iter
+        (fun (r : rule) ->
+          if r.conclude.positive && r.conclude.about.pred = a.pattern.pred then (
+            let atoms =
+              Atom (Holds r.conclude.about)
+              :: List.filter_map
+                   (fun (k : condition) ->
+                     match k.atom with
+                     | Holds _ when k.wanted -> Some (Atom k.atom)
+                     | _ -> None)
+                   r.given
+            in
+            let rec has_function = function
+              | Apply (f, ts) -> is_function c f || List.exists has_function ts
+              | _ -> false
+            in
+            if
+              List.exists (fun f -> List.exists has_function (terms_of f)) atoms
+            then
+              refuse at "rule %S has a function in it, whose value decides."
+                r.rule_name;
+            let vars =
+              List.fold_left term_vars []
+                (List.concat_map terms_of
+                   (Atom (Holds r.conclude.about)
+                   :: List.map (fun (k : condition) -> Atom k.atom) r.given))
+            in
+            let ren =
+              List.map (fun (v : var) -> (v, Var (fresh v.name v.sort))) vars
+            in
+            let head = List.map (substitute_term ren) r.conclude.about.args in
+            match matching [] a.pattern.args head with
+            | None -> ()
+            | Some s -> (
+                match List.assoc_opt r.rule_name ways with
+                | None ->
+                    refuse at "rule %S could conclude it, and is left out."
+                      r.rule_name
+                | Some f -> failure (key :: path) c trusted a r ren head s f)))
+        c.theory.rules;
+      let leans = List.filter (( <> ) key) c.leans in
+      if leans = [] then c.confirmed <- (key, ways) :: c.confirmed;
+      c.leans <- leans @ outer
+
+and failure path c trusted (a : O.absence) r ren head s (f : O.failure) =
+  let at = Atom (Holds a.pattern) in
+  let condition i =
+    match List.nth_opt r.given i with
+    | None -> refuse at "rule %S has no condition %d." r.rule_name (i + 1)
+    | Some k ->
+        ( k.wanted,
+          map_terms (fun _ t -> apply s (substitute_term ren t)) (Atom k.atom)
+        )
+  in
+  match f with
+  | Already ->
+      let gives = { a.pattern with args = List.map (apply s) head } in
+      if not (List.mem gives a.but) then
+        refuse at "rule %S could conclude %s, which is not among those given."
+          r.rule_name (Show.fact gives)
+  | Fails (i, d) ->
+      let wanted, g = condition i in
+      let g = if wanted then g else Not g in
+      if free_vars g <> [] then
+        refuse at "the condition %s of rule %S is not of one case."
+          (Show.formula g) r.rule_name;
+      if not (same c d.claim g) then
+        refuse at "a part shows %s where %s is wanted." (Show.formula d.claim)
+          (Show.formula g);
+      if d.holds then
+        refuse at "a part shows %s true, where it is wanted false."
+          (Show.formula d.claim);
+      (* Only a fact ruled out in its turn may refer back: a cycle through a
+         "not" shows nothing. *)
+      let path = match d.because with Ruled_out _ -> path | _ -> [] in
+      check ~path c trusted d
+  | Matching (i, b, cases) -> (
+      match condition i with
+      | true, Atom (Holds g) when numbered g = numbered b.pattern ->
+          absence path c trusted b;
+          if List.length cases <> List.length b.but then
+            refuse at "%d cases are wanted, and %d are shown."
+              (List.length b.but) (List.length cases);
+          List.iter2
+            (fun (known : fact) f ->
+              match matching s g.args known.args with
+              | Some s -> failure path c trusted a r ren head s f
+              | None -> ())
+            b.but cases
+      | _, g ->
+          refuse at "a part is about %s, where the condition of rule %S is %s."
+            (Show.fact b.pattern) r.rule_name (Show.formula g))
+  | Each_of (v, xs) -> (
+      match
+        ( Option.map (apply s)
+            (List.find_map
+               (fun ((w : var), t) -> if w.id = v.id then Some t else None)
+               ren),
+          v.sort )
+      with
+      | Some (Var w), Named n
+        when List.mem_assoc n c.known.things
+             && not (List.mem n c.known.open_sorts) ->
+          List.iter
+            (fun x ->
+              match List.assoc_opt x xs with
+              | Some f -> failure path c trusted a r ren head ((w.id, x) :: s) f
+              | None ->
+                  refuse at "%s is %s, and is not gone through." (Show.term x) n)
+            (List.assoc n c.known.things)
+      | _ ->
+          refuse at "%s in rule %S cannot be gone through thing by thing."
+            v.name r.rule_name)
+
 (** Confirms a derivation; gives the steps taken on trust, or the first fault.
 *)
 let derivation theory known d =
   let trusted = ref [] in
-  match check { theory; known } trusted d with
+  match check { theory; known; confirmed = []; leans = [] } trusted d with
   | () -> Ok (List.rev !trusted)
   | exception Refused f -> Error f
 

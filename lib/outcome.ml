@@ -20,14 +20,39 @@ and reason =
     }
   | Computed  (** a comparison or equality, worked out *)
   | Not_derivable
-      (** false because knowledge is complete and a whole search found nothing
-      *)
+      (** false because knowledge is complete and a whole search found nothing;
+          no more is said of why *)
+  | Ruled_out of absence
+      (** false because it is not stated, and each rule that could conclude it
+          fails (L12) *)
   | From_parts of derivation list  (** the parts that settle and, or, not... *)
   | Instance of Logic.term * derivation
       (** an example of "there exists", or a counterexample to "for all" *)
   | Every_instance of (Logic.term * derivation) list
 
 and binding = Logic.var * Logic.term
+
+and absence = {
+  pattern : Logic.fact;  (** its variables stand for anything *)
+  but : Logic.fact list;
+      (** the instances known to be true, or not known to be false *)
+  ways : (string * failure) list option;
+      (** how each rule that could conclude another fails, by name; [None]
+          inside the explanation of this same pattern: going round a cycle of
+          rules derives nothing *)
+}
+(** Why nothing matching a pattern is true, but for the instances given. *)
+
+(** Why a rule concludes nothing more. A condition is given by its place in the
+    rule, from 0. *)
+and failure =
+  | Fails of int * derivation  (** this condition is false *)
+  | Matching of int * absence * failure list
+      (** only the instances the absence gives can satisfy this condition, and
+          each fails in turn; with no instance, nothing satisfies it *)
+  | Each_of of Logic.var * (Logic.term * failure) list
+      (** a variable of the rule, for every thing of its listed sort *)
+  | Already  (** it concludes one of the instances given *)
 
 type answer = {
   bindings : binding list;

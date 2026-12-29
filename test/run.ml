@@ -459,6 +459,22 @@ let () =
     (forall "d" (Value Date) (fun d ->
          Implies (holds "holiday" [ d ], holds "holiday" [ d ])));
 
+  section "What a \"no\" rests on";
+  let ana_valid = holds "valid for" [ c "ana"; c "tokyo" ] in
+  let returns_open =
+    build travel
+      (knowing ~things:travellers ~open_preds:[ "returns" ] passports)
+  in
+  ask (build travel travel_known) ana_valid;
+  ask returns_open ana_valid;
+  ask (build family family_known) (holds "unrelated" [ c "a"; c "b" ]);
+  ask (build family family_known) (holds "ancestor" [ c "a"; c "d" ]);
+  List.iter
+    (fun open_preds ->
+      let m = build round_a_cycle (round_a_cycle_known open_preds) in
+      ask m (holds "q" [ c "a" ]))
+    [ []; [ "u" ] ];
+
   section "Checking derivations";
   let m = build travel travel_known in
   let ben_valid = holds "valid for" [ c "ben"; c "tokyo" ] in
@@ -525,6 +541,37 @@ let () =
         "\"not derivable\" alone: confirmed, with %d step taken on trust\n"
         (List.length trusted)
   | Error f -> print_endline f.says);
+
+  let m = build travel travel_known in
+  let ana_valid = holds "valid for" [ c "ana"; c "tokyo" ] in
+  let absent =
+    match Model.evaluate m ana_valid with
+    | Ok (False { derivation = { because = Ruled_out a; _ }; _ }) -> a
+    | _ -> failwith "expected ruled out"
+  in
+  let tamper name ?(claim = ana_valid) (a : Outcome.absence) =
+    match
+      Confirm.derivation m.theory m.known
+        { claim; holds = false; because = Ruled_out a }
+    with
+    | Ok trusted ->
+        Printf.printf "%s: confirmed, with %d steps taken on trust\n" name
+          (List.length trusted)
+    | Error f ->
+        Printf.printf "%s: refused, at %s: %s\n" name (Show.formula f.at) f.says
+  in
+  tamper "why ana's is not valid" absent;
+  tamper "a rule left out" { absent with ways = Some [] };
+  tamper "no explanation" { absent with ways = None };
+  tamper "the same said of ben" ~claim:ben_valid
+    { absent with pattern = fact "valid for" [ c "ben"; c "tokyo" ] };
+  tamper "a stated fact said absent"
+    ~claim:(holds "returns" [ c "tokyo"; date 2027 4 20 ])
+    {
+      pattern = fact "returns" [ c "tokyo"; date 2027 4 20 ];
+      but = [];
+      ways = Some [];
+    };
 
   section "Faults";
   (match Model.build broken broken_known with
