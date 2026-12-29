@@ -15,6 +15,11 @@ UNKNOWN
   "sown" is open: what is not stated or derived of it is not known
 search agrees
 
+by search, a counterexample's own assumptions are kept:
+FALSE
+  false: for every bed b: dug(b) and sown(b) (not derivable)
+  resting on: every true "dug" is known
+
 == The confirmer is not the finisher ==
 
 constraint "independent checks"
@@ -635,6 +640,7 @@ a condition left out: refused, at valid for(ben, tokyo): rule "valid for a trip"
 another rule: refused, at valid for(ben, tokyo): there is no rule "valid at home".
 FALSE
   false: for every person x: unrelated(d, x) (not derivable)
+  resting on: every true "unrelated" is known
 "not derivable" alone: confirmed, with 1 step taken on trust
 
 == Faults ==

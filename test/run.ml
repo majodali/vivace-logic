@@ -138,6 +138,12 @@ let () =
   constraints m;
   assert (List.assoc "every bed is ready" (Model.constraints m) = garden_verdict);
   constraints (build garden garden_dug);
+  (match Search.verdict m (every_bed "b") with
+  | Ok v ->
+      Printf.printf
+        "\nby search, a counterexample's own assumptions are kept:\n%s\n"
+        (Show.verdict v)
+  | Error fs -> faults fs);
 
   section "The confirmer is not the finisher";
   let m = build work own_work in

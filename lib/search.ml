@@ -589,7 +589,11 @@ and expand c run ~cap st : state list =
                      })
                   [];
               ]
-          | Yes _ -> []
+          | Yes a ->
+              (* This branch fails because of [a], so a "no" rests on what [a]
+                 does. *)
+              run.used <- union run.used a.rests_on;
+              []
           | Undecided why ->
               unsettle run why;
               [])
@@ -610,7 +614,11 @@ and expand c run ~cap st : state list =
                      })
                   [];
               ]
-          | Yes _ -> []
+          | Yes a ->
+              (* This branch fails because of [a], so a "no" rests on what [a]
+                 does. *)
+              run.used <- union run.used a.rests_on;
+              []
           | Undecided why ->
               unsettle run why;
               [])
