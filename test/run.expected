@@ -711,6 +711,39 @@ UNKNOWN
   "u" is open: what is not stated or derived of it is not known
 search agrees
 
+== Working back from the goal ==
+valid for(ben, tokyo)
+  in rounds: TRUE
+  tables first: TRUE
+valid for(ana, tokyo)
+  in rounds: FALSE
+  tables first: FALSE
+open on(next(next(next(next(next(next(next(next(next(next(next(next(next(next(next(next(next(next(next(next(today)))))))))))))))))))))
+  in rounds: TRUE
+  tables first: TRUE
+open on(next(next(next(launch))))
+  in rounds: FALSE
+  tables first: FALSE
+for some day d: open on(next(next(d)))
+  in rounds: TRUE
+  tables first: UNKNOWN
+linked(a, a)
+  in rounds: TRUE
+  tables first: TRUE
+linked(a, z)
+  in rounds: FALSE
+  tables first: FALSE
+content(a)
+  in rounds: TRUE
+  tables first: UNKNOWN
+content(z)
+  in rounds: UNKNOWN
+  tables first: UNKNOWN
+
+not a circle: q(a)
+  in rounds: TRUE
+  tables first: TRUE
+
 == Checking derivations ==
 as found: confirmed
 for ana instead of ben: refused, at valid for(ana, tokyo): rule "valid for a trip", with these bindings, concludes valid for(ben, tokyo).
@@ -740,4 +773,4 @@ fault: the value of north: "north" is a constructor: it builds a thing of its ow
 dug(b)
 fault: the formula: b is free: a formula here says what it is about.
 
-derivations confirmed by the checker: 256, with 45 steps taken on trust
+derivations confirmed by the checker: 276, with 53 steps taken on trust

@@ -171,14 +171,18 @@ needs, enters as evaluated predicates over known values.
    does not explain a "no"; its list can be longer than evaluation's.
 4. A predicate concluded where its own absence is read as false, directly
    or around a cycle, is refused, unless that predicate is marked open.
-5. If the limit on derived facts is reached, no absence is read as false
-   anywhere.
+5. If the limit on derived facts is reached, evaluation reads no absence as
+   false anywhere. Questions do not depend on it: search works back from the
+   goal (L13).
 6. Inside a rule's conditions a fact that is both true and false counts as
    true. A contradiction is reported when it is asked about, and by
    `Model.contradictions`.
 
 **Corrected (2026-12-29).**
 
+- Search called a goal circular when an outer goal was only part way through
+  reading it, and could go on for ever over a reason that named a fresh
+  variable each time. Both are mended, for every strategy that remembers.
 - Where a fact not known led to another round a cycle of rules, the second
   was read as false. Facts not known are now carried round the cycle.
 
@@ -217,10 +221,15 @@ derivations (R10) is not built.
 1. Search reads the stated facts and the rules, not the facts that
    `Model` works out, so that the two can be checked against each other. It
    takes a built `Model.t` all the same, for the checks of sorts and strata.
-2. `remember` fills its tables before giving the first answer: each goal met
-   is a table, and all tables are filled again until none grows. On a query
-   with infinitely many answers (`append(a, b, z)`) it runs to its step
-   limit. The depth limit does not apply to it.
+2. *Ruled, L13.* By default search goes in rounds. Each round reads the goal
+   from the tables of answers as they stand, gives what is new, and applies
+   every rule once to every goal met so far; a round that changes nothing
+   ends it. A "not" inside a goal is settled by rounds of its own, within an
+   effort that grows a little each round, and doubles when nothing else
+   moves. The default stops after 50,000 steps. `remember` with depth first
+   fills its tables before giving the first answer, and so runs to its limit
+   on a query with infinitely many (`append(a, b, z)`). The depth limit
+   applies to neither.
 3. "Not" of an atom or of "for some" waits until it is closed, then is
    settled by a search of its own. Any other "not" is first moved inward
    (`not for every` to `for some ... not`, `not (if a then b)` to `a and not

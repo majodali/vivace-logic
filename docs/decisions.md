@@ -79,3 +79,32 @@ has no valid one, whatever is not known of return dates. Round a cycle of
 rules, the explanation refers back to the fact it is part of. Chosen over
 listing everything the rules read, which overstates, and the predicate
 alone, which leaves out real assumptions (status §4.2).
+
+## L13. Questions are worked back from the goal, breadth first (2026-12-29)
+
+Proposed by the maintainer. Only the facts that a goal needs are derived, so
+rules that have nothing to do with it cost nothing. No rule is applied again
+before every other that applies, unless another strategy is asked for: a
+proof is then found if there is one, given the time and memory. Added to the
+proposal: goals are remembered with their answers, because breadth first
+alone goes round a circle of rules for ever and never reaches a "no". Limits
+and "unknown" remain, since no strategy settles everything. Well-known
+strategies are preferred to new ones. Deriving everything forward stays, for
+checking a whole model and as a cross-check. This replaces the choice about
+the limit on derived facts (status §4.3).
+
+## L14. Recursion may be removed by meta-rules, case by case (2026-12-29)
+
+Proposed by the maintainer. A meta-rule turns a recursive rule into one that
+is not: "open on a day, then open on the next" into "open on every day from
+the first". There is no general one, so a library of them grows from actual
+cases; none is built until a case needs it. Each states:
+
+- what it applies to, recognized by the shape of the rules;
+- the relation the new form is said with ("from the first day on" needs an
+  order on days), which must be built in or given;
+- what it preserves, and when. It is not equivalence: the two agree only
+  where what is not derived is false, so not over an open predicate;
+- how the checker confirms what is derived through it.
+
+It is a transformation like the others (R13, R14, L5).

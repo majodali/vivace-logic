@@ -4,11 +4,14 @@
 type order =
   | Depth_first
   | Breadth_first
+      (** no rule is applied again before every other that applies: whatever has
+          a proof is found in the end, given the time and memory *)
   | Iterative_deepening of { first : int; step : int }
 
 type limits = {
   depth : int option;  (** rules applied one inside another *)
-  steps : int option;  (** rules tried in all *)
+  steps : int option;
+      (** goals taken up, and remembered answers read, in all *)
   answers : int option;
 }
 
@@ -22,11 +25,12 @@ type t = {
 
 let no_limits = { depth = None; steps = None; answers = None }
 
-(** What a yes-or-no question is settled with, unless another is given: depth
-    first, remembering goals, so that it ends on any finite set of answers. *)
+(** What a question is settled with, unless another is given (L13): breadth
+    first, so that a proof is found if there is one, and remembering goals, so
+    that a "no" is found where the possible answers are finite. *)
 let default =
   {
-    order = Depth_first;
+    order = Breadth_first;
     remember = true;
-    limits = { no_limits with steps = Some 1_000_000 };
+    limits = { no_limits with steps = Some 50_000 };
   }

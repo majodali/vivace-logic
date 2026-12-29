@@ -15,18 +15,18 @@ type entry = { d : O.derivation; rests : O.assumption list }
 type t = {
   theory : theory;
   known : Interpretation.t;
-  pos : (key, entry) Hashtbl.t;  (** facts true *)
-  neg : (key, entry) Hashtbl.t;  (** facts false, stated or by a rule *)
-  unk : (key, O.unknown list) Hashtbl.t;
+  pos : entry U.Keyed.t;  (** facts true *)
+  neg : entry U.Keyed.t;  (** facts false, stated or by a rule *)
+  unk : O.unknown list U.Keyed.t;
       (** facts some rule might conclude, but on conditions not known *)
   unreadable : (string, O.unknown) Hashtbl.t;
       (** predicates whose absence cannot be read as false, and why *)
   settled : (string, unit) Hashtbl.t;
       (** predicates with every fact that can be derived of them derived *)
-  matches : (key, fact list) Hashtbl.t;  (** those that match a pattern *)
+  matches : fact list U.Keyed.t;  (** those that match a pattern *)
   listed : (string, fact list) Hashtbl.t;
       (** the facts of a settled predicate, true or not known *)
-  absences : (key, (O.absence * O.assumption list) option) Hashtbl.t;
+  absences : (O.absence * O.assumption list) option U.Keyed.t;
       (** patterns already ruled out, or found not to be *)
   mutable path : key list;  (** patterns being ruled out, innermost first *)
   mutable assumed : key list;  (** those of [path] referred back to *)
@@ -35,6 +35,9 @@ type t = {
   mutable steps : int;  (** taken in ruling out the outermost *)
   mutable stopped : bool;
   limit : int;
+  mutable strata : (string * bool) list list;
+  mutable worked_out : bool;
+      (** whether every fact has been derived; only evaluation needs it (L13) *)
 }
 
 type r = {
@@ -270,7 +273,7 @@ let stood_for m d ({ pred; args } : fact) keys =
     (fun (q, known) -> if q = pred then standing m d args known else None)
     keys
 
-let keys table = Hashtbl.fold (fun k _ acc -> k :: acc) table []
+let keys table = U.Keyed.fold (fun k _ acc -> k :: acc) table []
 
 (** Every value [f] or a known fact, true or false, puts where its outermost
     bound variable stands. An example among them settles the answer even where
@@ -515,13 +518,13 @@ and extent m strict nothing d f =
   | _ -> none
 
 and lookup m strict key =
-  match (Hashtbl.find_opt m.pos key, Hashtbl.find_opt m.neg key) with
+  match (U.Keyed.find_opt m.pos key, U.Keyed.find_opt m.neg key) with
   | Some p, Some n when strict -> raise (Contradicted (p, n))
   | Some e, _ -> { truth = T; d = Some e.d; rests = e.rests; why = [] }
   | None, Some e -> { truth = F; d = Some e.d; rests = e.rests; why = [] }
   | None, None -> (
       let p = fst key in
-      match (Hashtbl.find_opt m.unk key, Hashtbl.find_opt m.unreadable p) with
+      match (U.Keyed.find_opt m.unk key, Hashtbl.find_opt m.unreadable p) with
       | Some why, _ -> unknown why
       | None, Some why when m.stopped -> unknown [ why ]
       | None, None when m.stopped -> unknown [ O.Search_stopped Facts ]
@@ -567,31 +570,39 @@ and absent m (fa : fact) =
 and instances m (fa : fact) =
   if List.for_all ground fa.args then
     let k = (fa.pred, fa.args) in
-    if Hashtbl.mem m.pos k || Hashtbl.mem m.unk k then [ fa ] else []
+    if U.Keyed.mem m.pos k || U.Keyed.mem m.unk k then [ fa ] else []
+  else if not (Hashtbl.mem m.settled fa.pred) then []
   else
-    let remember table key find =
-      match Hashtbl.find_opt table key with
-      | Some xs -> xs
-      | None ->
-          let xs = find () in
-          Hashtbl.replace table key xs;
-          xs
-    in
-    if not (Hashtbl.mem m.settled fa.pred) then []
-    else
-      remember m.matches (U.variant fa) (fun () ->
-          remember m.listed fa.pred (fun () ->
-              keys m.pos @ keys m.unk
-              |> List.filter (fun (p, _) -> p = fa.pred)
-              |> List.sort_uniq compare
-              |> List.map (fun (pred, args) : fact -> { pred; args }))
-          |> List.filter (fun (f : fact) ->
+    let key = U.variant fa in
+    match U.Keyed.find_opt m.matches key with
+    | Some found -> found
+    | None ->
+        let all =
+          match Hashtbl.find_opt m.listed fa.pred with
+          | Some all -> all
+          | None ->
+              let all =
+                keys m.pos @ keys m.unk
+                |> List.filter (fun (p, _) -> p = fa.pred)
+                |> List.sort_uniq compare
+                |> List.map (fun (pred, args) : fact -> { pred; args })
+              in
+              Hashtbl.replace m.listed fa.pred all;
+              all
+        in
+        let found =
+          List.filter
+            (fun (f : fact) ->
               Result.is_ok
-                (U.unify_all m.theory.signature U.empty fa.args f.args)))
+                (U.unify_all m.theory.signature U.empty fa.args f.args))
+            all
+        in
+        U.Keyed.replace m.matches key found;
+        found
 
 and ruled_out m fa =
   let key = U.variant fa in
-  match Hashtbl.find_opt m.absences key with
+  match U.Keyed.find_opt m.absences key with
   | Some found ->
       (* The same pattern, with the variables named as they are here. *)
       Option.map
@@ -619,7 +630,7 @@ and ruled_out m fa =
         m.path <- path;
         (* What leans on a pattern still being ruled out holds only with it. *)
         let leans = List.filter (( <> ) key) m.assumed in
-        if leans = [] || found = None then Hashtbl.replace m.absences key found;
+        if leans = [] || found = None then U.Keyed.replace m.absences key found;
         m.assumed <- List.sort_uniq compare (leans @ outer);
         found)
 
@@ -878,7 +889,7 @@ let rec match_term m s p g =
   | Literal _ -> if p = g then Some s else None
   | Bound _ -> None
 
-let count m = Hashtbl.length m.pos + Hashtbl.length m.neg + Hashtbl.length m.unk
+let count m = U.Keyed.length m.pos + U.Keyed.length m.neg + U.Keyed.length m.unk
 
 (** Fires every instance of [r] once against the facts in [seen]. Gives whether
     anything new was derived. *)
@@ -938,11 +949,11 @@ let fire m seen (r : rule) =
             let key = (r.conclude.about.pred, args) in
             let table = if r.conclude.positive then m.pos else m.neg in
             if List.for_all (fun x -> x.truth = T) rs then (
-              if not (Hashtbl.mem table key) then (
+              if not (U.Keyed.mem table key) then (
                 changed := true;
                 (* Only what is derived needs its reasons. *)
                 let rs = tried false in
-                Hashtbl.replace table key
+                U.Keyed.replace table key
                   {
                     d =
                       {
@@ -961,11 +972,11 @@ let fire m seen (r : rule) =
             else if
               r.conclude.positive
               && (not (List.exists (fun x -> x.truth = F) rs))
-              && not (Hashtbl.mem m.pos key)
+              && not (U.Keyed.mem m.pos key)
             then
               let why = List.concat_map (fun x -> x.why) rs in
-              let old = Option.value ~default:[] (Hashtbl.find_opt m.unk key) in
-              Hashtbl.replace m.unk key (union old why))
+              let old = Option.value ~default:[] (U.Keyed.find_opt m.unk key) in
+              U.Keyed.replace m.unk key (union old why))
     instances;
   !changed
 
@@ -979,7 +990,7 @@ let saturate m (component : node list) =
   let mine (p, _) = List.mem (p, true) component in
   let unknowns () =
     List.sort compare
-      (Hashtbl.fold
+      (U.Keyed.fold
          (fun k why acc -> if mine k then (k, why) :: acc else acc)
          m.unk [])
   in
@@ -989,12 +1000,12 @@ let saturate m (component : node list) =
       Hashtbl.replace seen p
         (args :: Option.value ~default:[] (Hashtbl.find_opt seen p))
     in
-    Hashtbl.iter add m.pos;
-    Hashtbl.iter add m.unk;
+    U.Keyed.iter add m.pos;
+    U.Keyed.iter add m.unk;
     List.fold_left (fun acc r -> fire m seen r || acc) false rules
   in
   let clear () =
-    List.iter (fun (k, _) -> Hashtbl.remove m.unk k) (unknowns ())
+    List.iter (fun (k, _) -> U.Keyed.remove m.unk k) (unknowns ())
   in
   (* First every fact, true or false. *)
   while (not m.stopped) && round () do
@@ -1015,6 +1026,8 @@ let saturate m (component : node list) =
 
 (** {1 Building} *)
 
+(** A model, checked and ready to be asked. Nothing is derived yet: search works
+    back from its goal, and evaluation derives everything when first asked. *)
 let build ?(limit = 100_000) (theory : theory) (known : Interpretation.t) =
   let sg = theory.signature in
   match Check.theory theory @ Check.interpretation sg known with
@@ -1024,20 +1037,22 @@ let build ?(limit = 100_000) (theory : theory) (known : Interpretation.t) =
         {
           theory;
           known;
-          pos = Hashtbl.create 64;
-          neg = Hashtbl.create 64;
-          unk = Hashtbl.create 16;
+          pos = U.Keyed.create 64;
+          neg = U.Keyed.create 64;
+          unk = U.Keyed.create 16;
           unreadable = Hashtbl.create 16;
           settled = Hashtbl.create 16;
           listed = Hashtbl.create 16;
-          matches = Hashtbl.create 64;
-          absences = Hashtbl.create 64;
+          matches = U.Keyed.create 64;
+          absences = U.Keyed.create 64;
           path = [];
           assumed = [];
           truth_only = false;
           steps = 0;
           stopped = false;
           limit;
+          strata = [];
+          worked_out = false;
         }
       in
       let faults = ref [] in
@@ -1060,8 +1075,8 @@ let build ?(limit = 100_000) (theory : theory) (known : Interpretation.t) =
           | args ->
               let key = (st.fact.about.pred, args) in
               let table = if st.fact.positive then m.pos else m.neg in
-              if not (Hashtbl.mem table key) then
-                Hashtbl.replace table key
+              if not (U.Keyed.mem table key) then
+                U.Keyed.replace table key
                   {
                     d =
                       {
@@ -1115,11 +1130,18 @@ let build ?(limit = 100_000) (theory : theory) (known : Interpretation.t) =
       match !faults with
       | _ :: _ -> Error (List.sort_uniq compare !faults)
       | [] ->
-          readability m;
-          List.iter (saturate m) comps;
-          (* A negative derived late can rule out what could not be before. *)
-          Hashtbl.reset m.absences;
+          m.strata <- comps;
           Ok m)
+
+(** Derives every fact, from the stated ones up, the first time it is asked for.
+*)
+let work_out m =
+  if not m.worked_out then (
+    m.worked_out <- true;
+    readability m;
+    List.iter (saturate m) m.strata;
+    (* A negative derived late can rule out what could not be before. *)
+    U.Keyed.reset m.absences)
 
 (** {1 Asking} *)
 
@@ -1127,6 +1149,7 @@ let answer (e : entry) =
   { O.bindings = []; derivation = e.d; rests_on = e.rests }
 
 let verdict m f =
+  work_out m;
   match eval m true f with
   | exception Contradicted (p, n) -> O.Contradiction (answer p, answer n)
   | { truth = U; why; _ } -> O.Unknown why
@@ -1147,9 +1170,10 @@ let constraints m =
 
 (** Every fact both derived or stated true and false. *)
 let contradictions m =
-  Hashtbl.fold
+  work_out m;
+  U.Keyed.fold
     (fun k p acc ->
-      match Hashtbl.find_opt m.neg k with
+      match U.Keyed.find_opt m.neg k with
       | Some n -> (answer p, answer n) :: acc
       | None -> acc)
     m.pos []

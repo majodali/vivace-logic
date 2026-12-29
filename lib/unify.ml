@@ -110,3 +110,13 @@ let variant (fa : fact) =
 (** Fresh variables to stand for these. *)
 let rename_apart vs =
   List.map (fun (v : var) -> (v, Var (fresh v.name v.sort))) vs
+
+(** Tables keyed by a fact. The whole of a deep term counts in the hash: the
+    standard one stops early, and would hold [next(next(...))] at every depth as
+    one. *)
+module Keyed = Hashtbl.Make (struct
+  type t = string * term list
+
+  let equal = ( = )
+  let hash = Hashtbl.hash_param 256 512
+end)

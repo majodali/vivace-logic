@@ -60,10 +60,17 @@ type status = Complete | Filling of int  (** in the fixpoint numbered *)
 type table = {
   call : fact;
   mutable found : (fact * O.derivation * O.assumption list) list;
+  index : unit U.Keyed.t;  (** the facts of [found] *)
   mutable status : status;
   mutable t_unsettled : O.unknown list;
   mutable t_used : O.assumption list;
 }
+
+type decision =
+  | Yes of O.answer
+  | No of O.answer  (** its derivation shows the formula false *)
+  | Undecided of O.unknown list
+  | Later  (** the effort allowed for now was not enough *)
 
 type t = {
   m : Model.t;
@@ -73,15 +80,23 @@ type t = {
   neg_facts : (fact * Interpretation.stated) list;
   steps : int ref;
   next_gid : int ref;
-  tables : (string * term list, table) Hashtbl.t;
-  order : table list ref;  (** newest first *)
+  tables : table list U.Keyed.t;
+      (** of one goal: at most one complete, and one for each fixpoint *)
+  order : table list ref;  (** those not complete, newest first *)
   current : int ref;  (** the fixpoint being worked out; 0 for none *)
   fixpoints : int ref;
   changed : bool ref;
   negating : formula list ref;  (** "not"s being settled, innermost first *)
+  decisions : (formula * decision) list U.Keyed.t;
+      (** "not"s settled for good, by their terms *)
+  completions : int ref;  (** how many times tables were completed *)
+  pending : bool ref;  (** some "not" of this fixpoint needs more effort *)
+  effort : int ref;  (** steps a "not" is allowed for now *)
+  deadline : int option ref;  (** when the outermost "not" gives up *)
 }
 
 exception Out_of_steps
+exception Out_of_effort
 
 type run = {
   mutable cut : bool;  (** a branch was cut at the depth limit *)
@@ -91,7 +106,25 @@ type run = {
 
 let new_run () = { cut = false; unsettled = []; used = [] }
 let union a b = List.sort_uniq compare (a @ b)
-let unsettle run why = run.unsettled <- union run.unsettled why
+
+(** A reason with its variables numbered by their order: the same reason met
+    again, with fresh variables, is no news. *)
+let settled_names why =
+  let number f =
+    let _, left =
+      List.fold_left
+        (fun (i, acc) (v : var) -> (i - 1, (v, Var { v with id = i }) :: acc))
+        (-1, []) (free_vars f)
+    in
+    substitute left f
+  in
+  match why with
+  | O.Not_bound f -> O.Not_bound (number f)
+  | Circular f -> Circular (number f)
+  | w -> w
+
+let unsettle run why =
+  run.unsettled <- union run.unsettled (List.map settled_names why)
 
 let make ?(strategy = Strategy.default) (m : Model.t) =
   let facts positive =
@@ -112,18 +145,29 @@ let make ?(strategy = Strategy.default) (m : Model.t) =
     neg_facts = facts false;
     steps = ref 0;
     next_gid = ref 0;
-    tables = Hashtbl.create 64;
+    tables = U.Keyed.create 64;
     order = ref [];
     current = ref 0;
     fixpoints = ref 0;
     changed = ref false;
     negating = ref [];
+    decisions = U.Keyed.create 64;
+    completions = ref 0;
+    pending = ref false;
+    effort = ref 0;
+    deadline = ref None;
   }
+
+(** Whether tables are filled a round at a time, answers coming out between. *)
+let in_rounds c = c.strategy.remember && c.strategy.order = Breadth_first
 
 let tick c =
   incr c.steps;
-  match c.strategy.limits.steps with
+  (match c.strategy.limits.steps with
   | Some n when !(c.steps) > n -> raise Out_of_steps
+  | _ -> ());
+  match !(c.deadline) with
+  | Some n when !(c.steps) > n -> raise Out_of_effort
   | _ -> ()
 
 let goal c depth kind =
@@ -306,11 +350,6 @@ type sstep =
   | S_answer of state * (unit -> sstep)
   | S_end of O.ending * O.assumption list
 
-type decision =
-  | Yes of O.answer
-  | No of O.answer  (** its derivation shows the formula false *)
-  | Undecided of O.unknown list
-
 (** States after resolving [fa], the atom of [g], with stated facts and with
     rules, positive or negative. *)
 let rec resolve c run ~cap st g (fa : fact) ~positive =
@@ -371,14 +410,13 @@ let rec resolve c run ~cap st g (fa : fact) ~positive =
 
 (** States after reading the table of [fa]. *)
 and from_table c run st g (fa : fact) =
-  let t, circular = complete c (U.apply_fact st.s fa) in
-  if circular then
-    unsettle run [ O.Circular (Atom (Holds (U.apply_fact st.s fa))) ];
+  let t = complete c (U.apply_fact st.s fa) in
   unsettle run t.t_unsettled;
   run.used <- union run.used t.t_used;
 
   List.filter_map
     (fun ((inst : fact), d, rests) ->
+      tick c;
       let ren = rename_apart (List.fold_left term_vars [] inst.args) in
       let args = List.map (substitute_term ren) inst.args in
       match U.unify_all c.sg st.s fa.args args with
@@ -388,58 +426,102 @@ and from_table c run st g (fa : fact) =
             (settle
                { st with s; rests = union st.rests rests }
                g
-               (J_given (map_derivation (substitute_term ren) d))
+               (J_given
+                  (if ren = [] then d
+                   else map_derivation (substitute_term ren) d))
                []))
     t.found
 
-(** The table of [fa], complete unless it is being filled; and whether it is
-    being filled by a fixpoint outside the current one, when what it holds so
-    far may not be all. *)
+(** The table of [fa], complete unless this fixpoint is filling it. *)
 and complete c (fa : fact) =
   let key = variant fa in
-  match Hashtbl.find_opt c.tables key with
-  | Some t ->
-      ( t,
-        match t.status with Complete -> false | Filling k -> k <> !(c.current)
-      )
-  | None ->
+  let known = Option.value ~default:[] (U.Keyed.find_opt c.tables key) in
+  let being_filled k t = t.status = Filling k in
+  match
+    ( List.find_opt (fun t -> t.status = Complete) known,
+      List.find_opt (being_filled !(c.current)) known )
+  with
+  | Some t, _ | None, Some t -> t
+  | None, None ->
+      (* A table that another fixpoint is filling is left to it, and filled
+         apart: a real circle comes back to the same "not". *)
       let t =
         {
           call = fa;
           found = [];
+          index = U.Keyed.create 16;
           status = Filling !(c.current);
           t_unsettled = [];
           t_used = [];
         }
       in
-      Hashtbl.add c.tables key t;
+      U.Keyed.replace c.tables key (t :: known);
       c.order := t :: !(c.order);
       if !(c.current) <> 0 then (
         c.changed := true;
-        (t, false))
+        t)
       else (
         incr c.fixpoints;
         let k = !(c.fixpoints) in
         t.status <- Filling k;
-        let changed = !(c.changed) in
-        Fun.protect
-          ~finally:(fun () ->
-            c.current := 0;
-            c.changed := changed)
-          (fun () ->
-            c.current := k;
-            let rec loop () =
-              c.changed := false;
-              List.iter
-                (fun t -> if t.status = Filling k then fill c t)
-                (List.rev !(c.order));
-              if !(c.changed) then loop ()
-            in
-            loop ();
-            List.iter
-              (fun t -> if t.status = Filling k then t.status <- Complete)
-              !(c.order));
-        (t, false))
+        within_fixpoint c k (fun () -> while fill_round c k do () done);
+        completed c k;
+        t)
+
+(** Runs [fn] with [k] as the fixpoint being worked out. *)
+and within_fixpoint : 'a. t -> int -> (unit -> 'a) -> 'a =
+ fun c k fn ->
+  let current = !(c.current)
+  and changed = !(c.changed)
+  and pending = !(c.pending) in
+  c.current := k;
+  c.changed := false;
+  c.pending := false;
+  Fun.protect
+    ~finally:(fun () ->
+      c.current := current;
+      c.changed := changed;
+      c.pending := pending)
+    fn
+
+(** Fills every table of fixpoint [k] once from the tables as they stand. Gives
+    whether anything changed. *)
+and fill_round c k =
+  c.changed := false;
+  List.iter
+    (fun t -> if t.status = Filling k then fill c t)
+    (List.rev !(c.order));
+  !(c.changed)
+
+and forget c drop =
+  let gone, kept = List.partition drop !(c.order) in
+  c.order := kept;
+  List.iter
+    (fun t ->
+      let key = variant t.call in
+      let left =
+        List.filter
+          (fun u -> u != t)
+          (Option.value ~default:[] (U.Keyed.find_opt c.tables key))
+      in
+      if left = [] then U.Keyed.remove c.tables key
+      else U.Keyed.replace c.tables key left)
+    gone
+
+(** The tables of fixpoint [k] are complete. One left unsettled by a circle
+    through the "not"s being settled is so only inside them, and is not kept. *)
+and completed c k =
+  let circular t =
+    !(c.negating) <> []
+    && List.exists (function O.Circular _ -> true | _ -> false) t.t_unsettled
+  in
+  forget c (fun t -> t.status = Filling k && circular t);
+  let mine, others =
+    List.partition (fun t -> t.status = Filling k) !(c.order)
+  in
+  List.iter (fun t -> t.status <- Complete) mine;
+  c.order := others;
+  if mine <> [] then incr c.completions
 
 (** One pass over the clauses of [t]'s call, the goals inside read from the
     tables as they stand. *)
@@ -456,8 +538,9 @@ and fill c t =
     | None -> ()
     | Some st ->
         let inst = U.apply_fact st.s t.call in
-        if not (List.exists (fun (i, _, _) -> variant i = variant inst) t.found)
-        then (
+        let key = variant inst in
+        if not (U.Keyed.mem t.index key) then (
+          U.Keyed.replace t.index key ();
           t.found <- t.found @ [ (inst, build st root.gid, st.rests) ];
           c.changed := true);
         drain ()
@@ -561,6 +644,9 @@ and expand c run ~cap st : state list =
               []
           | Undecided why ->
               unsettle run why;
+              []
+          | Later ->
+              c.pending := true;
               [])
       | Form (Forall (b, body) as f) -> (
           let f = U.apply_formula st.s f in
@@ -586,6 +672,9 @@ and expand c run ~cap st : state list =
               []
           | Undecided why ->
               unsettle run why;
+              []
+          | Later ->
+              c.pending := true;
               [])
       | Form (And fs) ->
           let news = List.map (fun f -> goal c g.depth (Form f)) fs in
@@ -671,9 +760,38 @@ and explore c ~breadth ~cap (init : state list) =
   in
   (run, next)
 
+(** [settle_by_search], remembering what is settled for good, and within the
+    effort allowed where this is part of a search in rounds. *)
+and decide c f : decision =
+  let key = ("", terms_of f) in
+  let known = Option.value ~default:[] (U.Keyed.find_opt c.decisions key) in
+  match List.find_opt (fun (g, _) -> equal f g) known with
+  | Some (_, d) -> d
+  | None ->
+      let before = !(c.fixpoints) and deadline = !(c.deadline) in
+      let completions = !(c.completions) in
+      if in_rounds c && !(c.current) <> 0 && deadline = None then
+        c.deadline := Some (!(c.steps) + !(c.effort));
+      let d =
+        Fun.protect
+          ~finally:(fun () ->
+            c.deadline := deadline;
+            (* Tables that an early answer, or giving up, left part filled. *)
+            forget c (function
+              | { status = Filling k; _ } -> k > before
+              | _ -> false))
+          (fun () -> try settle_by_search c f with Out_of_effort -> Later)
+      in
+      (* What this one read part filled may now be complete. *)
+      if !(c.completions) > completions then c.changed := true;
+      (match d with
+      | Yes _ | No _ -> U.Keyed.replace c.decisions key ((f, d) :: known)
+      | Undecided _ | Later -> ());
+      d
+
 (** Whether a closed formula is true, false or neither, by a search of its own.
 *)
-and decide c f : decision =
+and settle_by_search c f : decision =
   if List.exists (equal f) !(c.negating) then Undecided [ O.Circular f ]
   else
     let current = !(c.current) in
@@ -761,6 +879,7 @@ and stream c (init : state list) : unit -> sstep =
     match lim.answers with Some n -> !given >= n | None -> false
   in
   match c.strategy.order with
+  | Breadth_first when c.strategy.remember -> by_rounds c init full given
   | (Depth_first | Breadth_first) as order ->
       let run, next =
         explore c ~breadth:(order = Breadth_first) ~cap:lim.depth init
@@ -801,6 +920,77 @@ and stream c (init : state list) : unit -> sstep =
         go ()
       in
       iteration (-1) first
+
+(** Breadth first, remembering goals (L13). Each round reads the goal from the
+    tables as they stand, gives what answers are new, then applies every rule
+    once to every goal met so far. It is over when a round changes nothing. *)
+and by_rounds c init full given =
+  incr c.fixpoints;
+  let k = !(c.fixpoints) in
+  let seen = U.Keyed.create 16 in
+  let used = ref [] in
+  let effort = ref 100 in
+  let answer_key st =
+    let start = List.hd init in
+    let claims =
+      List.concat_map
+        (fun g -> terms_of (U.apply_formula st.s (fst (claim_of g.kind))))
+        start.goals
+    in
+    variant { pred = ""; args = claims }
+  in
+  (* The new answers of a round, and how it ended if it was the last. *)
+  let round () =
+    let outer = !(c.effort) in
+    Fun.protect
+      ~finally:(fun () -> c.effort := outer)
+      (fun () ->
+        within_fixpoint c k (fun () ->
+            c.effort := !effort;
+            let run, next = explore c ~breadth:false ~cap:None init in
+            let rec drain acc =
+              match next () with
+              | None -> List.rev acc
+              | Some st ->
+                  let key = answer_key st in
+                  if U.Keyed.mem seen key then drain acc
+                  else (
+                    U.Keyed.replace seen key ();
+                    drain (st :: acc))
+            in
+            let fresh = drain [] in
+            used := run.used;
+            (* Answers in hand come before more work. *)
+            let made = !(c.changed) in
+            if fresh <> [] then (fresh, None)
+            else
+              let filled = fill_round c k in
+              if made || filled then (
+                (* A "not" that needs more gets a little more each round, so that
+                   it neither starves the rest nor is starved. *)
+                if !(c.pending) then effort := !effort + 100;
+                (fresh, None))
+              else if !(c.pending) then (
+                effort := 2 * !effort;
+                (fresh, None))
+              else (
+                completed c k;
+                (fresh, Some (ending run)))))
+  in
+  let rec give states () =
+    if full () then S_end (O.Stopped Answers, !used)
+    else
+      match states with
+      | st :: rest ->
+          incr given;
+          S_answer (st, give rest)
+      | [] -> (
+          match round () with
+          | exception Out_of_steps -> S_end (O.Stopped Steps, !used)
+          | [], Some e -> S_end (e, !used)
+          | fresh, _ -> give fresh ())
+  in
+  give []
 
 and ending run =
   if run.cut then O.Stopped Depth
@@ -860,4 +1050,6 @@ let verdict ?strategy m f =
               | S_end _ -> Ok (O.True a))
           | _ -> Ok (O.True a))
       | No a -> Ok (O.False a)
-      | Undecided why -> Ok (O.Unknown why))
+      | Undecided why -> Ok (O.Unknown why)
+      (* Only a "not" inside a search in rounds is given a limited effort. *)
+      | Later -> Ok (O.Unknown [ Search_stopped Steps ]))

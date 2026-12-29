@@ -505,3 +505,126 @@ let round_a_cycle =
 
 let round_a_cycle_known open_preds =
   knowing ~things:[ ("person", [ c "a" ]) ] ~open_preds []
+
+(** {1 A rule that never finishes (L13)}
+
+    Open on a day, then open on the next: there is no end to the facts derived.
+    It is put beside the passports, which it has nothing to do with, and beside
+    people linked in a circle, where the answers do end. *)
+
+let day = named "day"
+
+let rec days_after n t =
+  if n = 0 then t else Apply ("next", [ days_after (n - 1) t ])
+
+let endless =
+  let d = Var (fresh "d" day)
+  and p = Var (fresh "p" person)
+  and q = Var (fresh "q" person)
+  and r = Var (fresh "r" person) in
+  {
+    travel with
+    signature =
+      {
+        sorts = [ "day"; "person" ] @ travel.signature.sorts;
+        funcs =
+          [
+            { fname = "next"; takes = [ day ]; gives = day; role = Constructor };
+            const "today" "day";
+            const "launch" "day";
+            const "a" "person";
+            const "b" "person";
+            const "z" "person";
+          ]
+          @ travel.signature.funcs;
+        preds =
+          [
+            pred "open on" [ day ];
+            pred "closed on" [ day ];
+            pred "knows" [ person; person ];
+            pred "linked" [ person; person ];
+            pred "always in" [ person ];
+            pred "content" [ person ];
+          ]
+          @ travel.signature.preds;
+      };
+    rules =
+      travel.rules
+      @ [
+          rule "open the day after" "open on"
+            [ days_after 1 d ]
+            [ if_ "open on" [ d ] ];
+          rule "linked by a link" "linked" [ p; r ]
+            [ if_ "linked" [ p; q ]; if_ "knows" [ q; r ] ];
+          rule "linked directly" "linked" [ p; q ] [ if_ "knows" [ p; q ] ];
+          rule "someone is always in" "always in" [ p ]
+            [ if_ "open on" [ d ]; if_ "closed on" [ d ] ];
+          (* The first way needs what never ends to end; the second does not. *)
+          rule "content if not always in" "content" [ p ]
+            [ no (Holds (fact "always in" [ p ])) ];
+          rule "content if linked" "content" [ p ] [ if_ "linked" [ p; p ] ];
+        ];
+  }
+
+let endless_known =
+  {
+    travel_known with
+    things = ("person", [ c "a"; c "b"; c "z" ]) :: travel_known.things;
+    facts =
+      [
+        stated "open on" [ c "today" ];
+        stated "knows" [ c "a"; c "b" ];
+        stated "knows" [ c "b"; c "a" ];
+      ]
+      @ travel_known.facts;
+  }
+
+let endless_questions =
+  [
+    holds "valid for" [ c "ben"; c "tokyo" ];
+    holds "valid for" [ c "ana"; c "tokyo" ];
+    holds "open on" [ days_after 20 (c "today") ];
+    holds "open on" [ days_after 3 (c "launch") ];
+    exists "d" day (fun d -> holds "open on" [ days_after 2 d ]);
+    holds "linked" [ c "a"; c "a" ];
+    holds "linked" [ c "a"; c "z" ];
+    holds "content" [ c "a" ];
+    holds "content" [ c "z" ];
+  ]
+
+(** {1 Not a circle (found in testing L13)}
+
+    [q] and [s] read the same goal of [o], one inside the "not" of the other.
+    Nothing here needs itself settled first. *)
+
+let no_circle =
+  let v n = Var (fresh n person) in
+  let x = v "x" and y = v "y" and z = v "z" in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = [ const "a" "person"; const "b" "person"; const "d" "person" ];
+        preds =
+          [
+            pred "o" [ person ];
+            pred "q" [ person ];
+            pred "r" [ person; person ];
+            pred "s" [ person ];
+          ];
+      };
+    rules =
+      [
+        rule "q unless s" "q" [ x ]
+          [ if_ "q" [ z ]; no (Holds (fact "s" [ z ])) ];
+        rule "s if o and r" "s" [ x ] [ if_ "o" [ z ]; if_ "r" [ c "b"; y ] ];
+        rule "q if o" "q" [ z ]
+          [ { wanted = true; atom = Equal (z, y) }; if_ "o" [ x ] ];
+      ];
+    constraints = [];
+  }
+
+let no_circle_known =
+  knowing
+    ~things:[ ("person", [ c "a"; c "b"; c "d" ]) ]
+    [ stated "q" [ c "d" ]; stated "r" [ c "a"; c "b" ]; stated "o" [ c "a" ] ]

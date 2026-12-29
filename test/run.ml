@@ -475,6 +475,30 @@ let () =
       ask m (holds "q" [ c "a" ]))
     [ []; [ "u" ] ];
 
+  section "Working back from the goal";
+  let within steps (s : Strategy.t) =
+    { s with limits = { Strategy.no_limits with steps = Some steps } }
+  in
+  let tables = { Strategy.default with order = Depth_first } in
+  let settle m name strategy f =
+    match Search.verdict ~strategy m f with
+    | Ok v ->
+        check_verdict m "search" v;
+        Printf.printf "  %s: %s\n" name (kind v)
+    | Error fs -> faults fs
+  in
+  let m = build endless endless_known in
+  List.iter
+    (fun f ->
+      print_endline (Show.formula f);
+      settle m "in rounds" (within 10_000 Strategy.default) f;
+      settle m "tables first" (within 1_000 tables) f)
+    endless_questions;
+  let m = build no_circle no_circle_known in
+  print_endline "\nnot a circle: q(a)";
+  settle m "in rounds" (within 10_000 Strategy.default) (holds "q" [ c "a" ]);
+  settle m "tables first" (within 10_000 tables) (holds "q" [ c "a" ]);
+
   section "Checking derivations";
   let m = build travel travel_known in
   let ben_valid = holds "valid for" [ c "ben"; c "tokyo" ] in

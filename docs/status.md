@@ -56,6 +56,8 @@ The eleven rulings are in [decisions.md](decisions.md). In short:
 | L10 | An interpretation may mark a sort or predicate open |
 | L11 | A variable that cannot be listed is bounded by what the formula means, not how it is written; unknown where nothing bounds it |
 | L12 | A "no" names one failing condition for each rule, and rests only on what shows it to fail |
+| L13 | Questions are worked back from the goal, breadth first, remembering goals |
+| L14 | Recursion may be removed by meta-rules, each built when a case needs it |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;
@@ -79,6 +81,12 @@ that further work will validate them.
 | `lib/show.ml` | Printing formulas, derivations, verdicts and answers for people |
 | `test/cases.ml` | The six acceptance cases of requirements §5, a broken theory, and cases found in review |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
+
+Questions are answered by search (`Search.verdict`, `Search.solve`), working
+back from the goal (L13). `Model.build` only checks; `Model.evaluate` derives
+everything first, and is for whole models and for cross-checking. On a rule
+that never finishes (`endless` in `test/cases.ml`) it does not reach its limit
+in reasonable time: ask search instead.
 
 How evaluation works (`lib/model.ml`):
 
@@ -104,7 +112,7 @@ in building it: requirements §9.
 
 ## 4. Open, awaiting the maintainer's view
 
-Three choices made in building (requirements §8) wait for a ruling. Each has
+Two choices made in building (requirements §8) wait for a ruling. Each has
 its options, their costs and a recommendation. Until a ruling, the code keeps
 the first option of each, which is what is built.
 
@@ -112,14 +120,7 @@ the first option of each, which is what is built.
 
 **4.2** is ruled: L12.
 
-**4.3 The limit on derived facts.**
-- (a) As built: once reached, no absence anywhere is read as false. Cost:
-  strata already finished lose answers they had.
-- (b) Strata finished before the limit keep reading absence as false. Cost:
-  a little bookkeeping per stratum.
-
-  *Recommended:* (b), when the limit first matters in a real case. It is
-  only ever more answers, never different ones.
+**4.3** is replaced by L13: a question no longer derives what it does not need.
 
 **4.4 A fact both true and false, inside a rule's conditions.**
 - (a) As built: it counts as true; the contradiction shows only when asked
@@ -153,7 +154,7 @@ the checker of derivations (R10), a summary view, and the basic
 transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
-1. **Rulings on §4.** Three points left. 4.4 and 4.5 change what evaluation
+1. **Rulings on §4.** Two points left. 4.4 and 4.5 change what evaluation
    gives; the others only confirm what is built.
 2. **Property tests.** Random formulas over the acceptance signatures:
    evaluation kept by simplification and negation normal form; search and
@@ -163,9 +164,10 @@ and what was chosen; all of it is open to correction.
    beyond OCaml and dune, so it is a maintainer's call.
 3. **A written notation** (R3), with the round-trip property test. The
    notation is the maintainer's to rule on; options would come first.
-4. **Search, second pass.** Tables that give answers before they are
-   complete; the depth limit under `remember`; contradictions noted with an
-   answer (§4.5 b) instead of only for closed atomic questions.
+4. **Search, third pass.** Say why a "no" is one, rule by rule, as evaluation
+   does (L12); contradictions noted with an answer (§4.5 b) instead of only
+   for closed atomic questions; read a goal with few answers before one with
+   many, so that an empty one ends a branch at once.
 5. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
    realistic interpretation, as acceptance cases.
 6. Later: a general prover for full first-order formulas, arithmetic,
