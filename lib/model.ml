@@ -149,65 +149,128 @@ let lookup m strict key =
           | None when m.stopped -> unknown [ O.Search_stopped Facts ]
           | None -> known F (fact_formula key) Not_derivable (depends m p)))
 
-(** The things a quantifier needs to try, when its sort is not listed: those
-    that the guard of an implication or a negated disjunct (for every), or a
-    conjunct (for some), could be true of. Outside them the guard is false, by
-    completeness. *)
-let guard_candidates m decisive body =
-  let rec guards d f =
-    match (decisive, f) with
-    | F, Forall (_, g) -> guards (d + 1) g
-    | F, Implies (g, _) -> conjuncts d g
-    | F, (Or _ as g) | F, (Not (Atom (Holds _)) as g) -> negated d g
-    | T, Exists (_, g) -> guards (d + 1) g
-    | T, (And _ as g) -> conjuncts d g
-    | _ -> []
-  (* "not p(x) or ...": outside what p holds of, true by completeness, as an
-     implication's guard is. *)
-  and negated d = function
-    | Not (Atom (Holds _) as a) -> conjuncts d a
-    | Or gs -> List.concat_map (negated d) gs
-    | _ -> []
-  and conjuncts d = function
-    | And gs -> List.concat_map (conjuncts d) gs
-    | Atom (Holds { pred; args }) ->
-        List.concat
-          (List.mapi
-             (fun i a -> if a = Bound d then [ (pred, i, args) ] else [])
-             args)
-    | _ -> []
+(** {2 Quantifiers over a sort that is not listed (L11)}
+
+    A variable is bounded when only finitely many things could affect the
+    answer. This is worked out from what the formula means, not how it is
+    written: it is put in negation normal form, and simplified, first. *)
+
+type extent = {
+  within : (term list * O.assumption list) option;
+      (** only among these, and what that rests on; [None]: not bounded *)
+  gaps : O.unknown list;  (** why it is not bounded *)
+  always : bool;  (** true whatever the variable is *)
+}
+(** Where a formula could be true, as one of its bound variables varies. *)
+
+let within xs rests =
+  {
+    within = Some (List.sort_uniq compare xs, rests);
+    gaps = [];
+    always = false;
+  }
+
+let not_bounded gaps = { within = None; gaps; always = false }
+
+let rec has_bound = function
+  | Bound _ -> true
+  | Apply (_, ts) -> List.exists has_bound ts
+  | _ -> false
+
+(** The closed term that an equality gives bound variable [d], if it does. *)
+let equated d x y =
+  match (x, y) with
+  | Bound i, t when i = d && not (has_bound t) -> Some t
+  | t, Bound i when i = d && not (has_bound t) -> Some t
+  | _ -> None
+
+(** What bound variable [d] is, where [pattern] agrees with the arguments of a
+    known fact; [None] where they do not agree. *)
+let standing m d pattern args =
+  let rec go acc (g, a) =
+    match acc with
+    | None -> None
+    | Some xs -> (
+        match (g, a) with
+        | Bound i, _ ->
+            if i <> d then acc
+            else if List.exists (( <> ) a) xs then None
+            else Some [ a ]
+        | g, _ when not (has_bound g) -> (
+            match norm m g with
+            | t -> if t = a then acc else None
+            | exception Unresolved _ -> acc)
+        | Apply (f, _), _ when (Option.get (find_func m f)).role = Function ->
+            acc
+        | Apply (f, gs), Apply (f', xs')
+          when f = f' && List.length gs = List.length xs' ->
+            List.fold_left go acc (List.combine gs xs')
+        | _ -> None)
   in
-  List.find_map
-    (fun (p, i, pattern) ->
-      if m.stopped then Some (Error (O.Search_stopped Facts))
-      else
-        match Hashtbl.find_opt m.unreadable p with
-        | Some why -> Some (Error why)
-        | None ->
-            let seen = ref [] in
-            let rec has_bound = function
-              | Bound _ -> true
-              | Apply (_, ts) -> List.exists has_bound ts
-              | _ -> false
-            in
-            (* A fact can satisfy the guard only where it agrees with the guard's
-           arguments that are already closed. *)
-            let agrees args =
-              List.for_all2
-                (fun g a ->
-                  has_bound g
-                  || match norm m g with t -> t = a | exception _ -> true)
-                pattern args
-            in
-            let add (q, args) _ =
-              if q = p && agrees args then
-                let x = List.nth args i in
-                if not (List.mem x !seen) then seen := !seen @ [ x ]
-            in
-            Hashtbl.iter add m.pos;
-            Hashtbl.iter add m.unk;
-            Some (Ok (p, List.sort compare !seen)))
-    (guards 0 body)
+  List.fold_left go (Some []) (List.combine pattern args)
+
+(** What variable [d] is in the facts of [tables] that agree with the atom. *)
+let stood_for m d ({ pred; args } : fact) keys =
+  List.filter_map
+    (fun (q, known) -> if q = pred then standing m d args known else None)
+    keys
+
+let keys table = Hashtbl.fold (fun k _ acc -> k :: acc) table []
+
+(** Every value [f] or a known fact, true or false, puts where its outermost
+    bound variable stands. An example among them settles the answer even where
+    the variable is not bounded. *)
+let mentioned m f =
+  let facts = keys m.pos @ keys m.neg @ keys m.unk in
+  let rec go d = function
+    | Atom (Holds a) -> List.concat (stood_for m d a facts)
+    | Atom (Equal (x, y)) -> (
+        match equated d x y with
+        | None -> []
+        | Some t -> (
+            match norm m t with x -> [ x ] | exception Unresolved _ -> []))
+    | Atom _ -> []
+    | Not g -> go d g
+    | And gs | Or gs -> List.concat_map (go d) gs
+    | Implies (a, b) | Iff (a, b) -> go d a @ go d b
+    | Forall (_, g) | Exists (_, g) -> go (d + 1) g
+  in
+  List.sort_uniq compare (go 0 f)
+
+(** Some thing of a sort, where one can be named. *)
+let some_thing m = function
+  | Value Int -> Some (Literal (Int_value 0))
+  | Value Date ->
+      Some (Literal (Date_value { year = 2000; month = 1; day = 1 }))
+  | Value Text -> Some (Literal (Text_value ""))
+  | Named s -> (
+      match List.assoc_opt s m.known.things with
+      | Some xs -> List.nth_opt xs 0
+      | None ->
+          List.find_map
+            (fun f ->
+              if f.gives = Named s && f.takes = [] && f.role = Constructor then
+                Some (Apply (f.fname, []))
+              else None)
+            m.theory.signature.funcs)
+
+(** Whether nothing in [f] is bound outside it. *)
+let is_closed f =
+  let ok = ref true in
+  ignore
+    (map_terms
+       (fun d ->
+         Logic.within (function
+           | Bound i when i >= d ->
+               ok := false;
+               None
+           | _ -> None))
+       f);
+  !ok
+
+(** A predicate a condition on this sort could use, to suggest one. *)
+let predicate_over m sort =
+  List.find_opt (fun p -> List.mem sort p.over) m.theory.signature.preds
 
 let rec eval m strict f : r =
   match f with
@@ -302,10 +365,93 @@ and quantified m strict f b body decisive =
         (if List.mem s m.known.open_sorts then Error [ O.Open_sort s ]
          else Ok [ O.Complete_sort s ])
   | sort -> (
-      match guard_candidates m decisive body with
-      | Some (Ok (p, xs)) -> over xs (Ok (depends m p))
-      | Some (Error why) -> unknown [ why ]
-      | None -> unknown [ Unlisted_sort sort ])
+      (* What would settle it at once: an example, or a counterexample. *)
+      let bare f = Transform.simplify (Transform.nnf f) in
+      let settling = bare (if decisive = F then Not body else body) in
+      let nothing =
+        O.Not_bounded
+          { variable = b.hint; sort; such_as = predicate_over m sort }
+      in
+      let e = extent m strict nothing 0 settling in
+      match e.within with
+      | Some (xs, rests) -> over xs (Ok rests)
+      | None ->
+          let any =
+            if e.always then Option.to_list (some_thing m sort) else []
+          in
+          over
+            (List.sort_uniq compare (any @ mentioned m (bare body)))
+            (Error e.gaps))
+
+(** Where [f], in negation normal form, could be true as bound variable [d]
+    varies. [nothing] is the reason given where nothing bounds it. *)
+and extent m strict nothing d f =
+  let none = not_bounded [ nothing ] in
+  match f with
+  | _ when is_closed f -> (
+      let r = eval m strict f in
+      match r.truth with
+      | F -> within [] r.rests
+      | T -> { none with always = true }
+      | U -> not_bounded r.why)
+  | Atom (Holds a) -> (
+      match (m.stopped, Hashtbl.find_opt m.unreadable a.pred) with
+      | true, _ -> not_bounded [ Search_stopped Facts ]
+      | false, Some why -> not_bounded [ why ]
+      | false, None ->
+          let found = stood_for m d a (keys m.pos @ keys m.unk) in
+          (* Where [d] does not stand in the atom, it only rules everything out
+             when no fact agrees with it. *)
+          if List.mem [] found then none
+          else within (List.concat found) (depends m a.pred))
+  | Atom (Equal (x, y)) when x = y -> { none with always = true }
+  | Atom (Equal (x, y)) -> (
+      match equated d x y with
+      | None -> none
+      | Some t -> (
+          match norm m t with
+          | x -> within [ x ] []
+          | exception Unresolved t -> not_bounded [ No_value t ]))
+  | And gs -> (
+      let es = List.map (extent m strict nothing d) gs in
+      match List.find_opt (fun e -> e.within <> None) es with
+      | Some e -> e
+      | None ->
+          (* One part that would bound it, were it known, says more than the
+             parts that never could. *)
+          let telling =
+            List.filter (fun e -> not (List.mem nothing e.gaps)) es
+          in
+          {
+            within = None;
+            gaps =
+              List.concat_map
+                (fun e -> e.gaps)
+                (if telling = [] then es else telling);
+            always = List.for_all (fun e -> e.always) es;
+          })
+  | Or gs ->
+      let es = List.map (extent m strict nothing d) gs in
+      if List.for_all (fun e -> e.within <> None) es then
+        let parts = List.filter_map (fun e -> e.within) es in
+        within
+          (List.concat_map fst parts)
+          (List.fold_left (fun a (_, r) -> union a r) [] parts)
+      else
+        {
+          within = None;
+          gaps = List.concat_map (fun e -> e.gaps) es;
+          always = List.exists (fun e -> e.always) es;
+        }
+  | Exists (b, g) ->
+      let e = extent m strict nothing (d + 1) g in
+      { e with always = e.always && some_thing m b.ranges_over <> None }
+  | Forall (b, g) ->
+      (* Over nothing, "for every" is true whatever [d] is. *)
+      let e = extent m strict nothing (d + 1) g in
+      if some_thing m b.ranges_over <> None then e
+      else { none with always = e.always }
+  | _ -> none
 
 (** {1 Working out the rules} *)
 

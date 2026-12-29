@@ -235,7 +235,8 @@ let rec check c trusted (d : O.derivation) =
       | Or gs, false -> all gs false
       | Implies (a, b), true ->
           let p = one () in
-          if same c p.claim a then expect p a false
+          (* In "if p then p" the claim alone does not say which side it is. *)
+          if same c p.claim a && not p.holds then expect p a false
           else if same c p.claim b then expect p b true
           else if same c p.claim (Not a) then expect p (Not a) true
           else expect p (And [ a; b ]) true

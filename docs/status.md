@@ -40,7 +40,7 @@ expression model for every reader (H12).
 
 ## 2. What has been ruled
 
-The ten rulings are in [decisions.md](decisions.md). In short:
+The eleven rulings are in [decisions.md](decisions.md). In short:
 
 | | Ruling |
 |---|---|
@@ -54,6 +54,7 @@ The ten rulings are in [decisions.md](decisions.md). In short:
 | L8 | Different constants are different things, unless declared otherwise |
 | L9 | A rule may conclude a negative; contradictions are checked for |
 | L10 | An interpretation may mark a sort or predicate open |
+| L11 | A variable that cannot be listed is bounded by what the formula means, not how it is written; unknown where nothing bounds it |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;
@@ -89,8 +90,8 @@ How evaluation works (`lib/model.ml`):
 4. Saturate each component in order, three-valued: a rule instance whose
    conditions are unknown leaves its conclusion unknown.
 5. Evaluate the formula, Kleene-style, recording a derivation.
-   Quantifiers go through listed things, or through the candidates of a
-   guard where the sort is not listed.
+   Quantifiers go through listed things or, where the sort is not listed,
+   the things that could affect the answer (L11).
 
 Five of the six acceptance cases evaluate correctly. Appending lists needs
 search, which answers it in every direction. Every question evaluation
@@ -100,23 +101,11 @@ in building it: requirements §9.
 
 ## 4. Open, awaiting the maintainer's view
 
-Five choices made in building (requirements §8) wait for a ruling. Each has
+Four choices made in building (requirements §8) wait for a ruling. Each has
 its options, their costs and a recommendation. Until a ruling, the code keeps
 the first option of each, which is what is built.
 
-**4.1 "For every" over a sort that is not listed (dates, numbers).**
-- (a) As built: try only the candidates of a guard (`if expires(t, d) then
-  ...`); without a guard, unknown. Cost: which formulas count as guarded is
-  a rule of the evaluator, not of the model.
-- (b) Make the bound part of the model: a quantifier with a stated range
-  (`for every d such that expires(t, d)`). Cost: a new formula form, in
-  every transformation.
-- (c) Leave it to search: look for a counterexample, `not (for some d: not
-  ...)`. Search does this already. Cost: needs the conditions to bind `d`,
-  which is the guard again.
-
-  *Recommended:* (a) now, with (c) as the cross-check; take (b) up with the
-  notation, where the reader will want to see the bound.
+**4.1** is ruled: L11.
 
 **4.2 What "not derivable" rests on.**
 - (a) As built: the completeness of the predicate and of everything its
@@ -168,7 +157,7 @@ the checker of derivations (R10), a summary view, and the basic
 transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
-1. **Rulings on §4.** Five points. 4.4 and 4.5 change what evaluation
+1. **Rulings on §4.** Four points left. 4.4 and 4.5 change what evaluation
    gives; the others only confirm what is built.
 2. **Property tests.** Random formulas over the acceptance signatures:
    evaluation kept by simplification and negation normal form; search and
@@ -189,6 +178,9 @@ and what was chosen; all of it is open to correction.
 
 ## 6. Known limitations
 
+- A bound is not carried from one variable to another through `d = e`, nor
+  worked out from comparisons (`d` between two numbers): both are unknown to
+  evaluation. Search settles some of the first.
 - Numbers are whole numbers only; text is not ordered.
 - Each list sort is declared separately; there are no parametric sorts.
 - A constraint is only checked; nothing is derived from it.

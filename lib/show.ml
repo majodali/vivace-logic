@@ -93,9 +93,26 @@ let unknown = function
       Printf.sprintf
         "%S is open: what is not stated or derived of it is not known" p
   | Open_sort s -> Printf.sprintf "the %s listed may not be all of them" s
-  | Unlisted_sort s ->
+  | Not_bounded { variable; sort = s; such_as } ->
+      let example =
+        match such_as with
+        | None -> ""
+        | Some p ->
+            let place = ref false in
+            let args =
+              List.map
+                (fun s' ->
+                  if s' = s && not !place then (
+                    place := true;
+                    variable)
+                  else sort s')
+                p.over
+            in
+            Printf.sprintf ", such as %s(%s)" p.pname (String.concat ", " args)
+      in
       Printf.sprintf
-        "no %s is listed, so they cannot be gone through one by one" (sort s)
+        "nothing limits which %s to try for %s; add a condition that does%s"
+        (sort s) variable example
   | No_value t -> Printf.sprintf "the value of %s is not given" (term t)
   | Search_stopped l ->
       Printf.sprintf "the search reached its limit of %s" (limit l)

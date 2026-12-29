@@ -54,3 +54,16 @@ contradiction, and is checked for.
 Completeness is the default of an interpretation, which may mark
 exceptions from the start. Put as a recommendation, and taken as approved
 by "Go ahead with the OCaml types".
+
+## L11. A variable that cannot be listed is bounded by meaning (2026-12-29)
+
+"For every" and "for some" over a sort that is not listed (dates, numbers,
+lists) are answered where only finitely many things could affect the
+answer. That is worked out from what the formula means, so that wordings
+that mean the same are answered the same: an "and" needs one part that
+bounds the variable, an "or" needs all of them, and `d = 2029-03-01` is a
+bound. Where a predicate is open, or nothing bounds the variable, a known
+example or counterexample still settles the answer. Otherwise it is unknown,
+not refused, and the reason suggests a condition to add. Chosen over fixed
+shapes of guard, a stated range in the notation, and leaving it to search
+(status §4.1). A stated range can still come with the notation.

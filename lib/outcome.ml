@@ -38,7 +38,13 @@ type answer = {
 type unknown =
   | Open_pred of string
   | Open_sort of string
-  | Unlisted_sort of Logic.sort  (** "for all" over numbers, dates, lists *)
+  | Not_bounded of {
+      variable : string;
+      sort : Logic.sort;
+      such_as : Logic.pred option;  (** a predicate that could bound it *)
+    }
+      (** a quantifier over numbers, dates or lists, with nothing in the formula
+          to limit which could affect the answer (L11) *)
   | No_value of Logic.term  (** a function whose value is not given *)
   | Search_stopped of limit
   | Rule_not_evaluated of string

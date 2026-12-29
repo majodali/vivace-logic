@@ -418,3 +418,56 @@ let unless_known =
     ~things:[ ("person", [ c "a" ]) ]
     ~open_preds:[ "aa" ]
     [ stated "base" [ c "a" ] ]
+
+(** {1 What bounds a variable that cannot be listed (L11)}
+
+    Formulas that mean the same must be answered the same, however they are
+    written. *)
+
+let bounds =
+  {
+    signature =
+      {
+        sorts = [ "traveller" ];
+        funcs = [ const "ana" "traveller"; const "ben" "traveller" ];
+        preds =
+          [
+            pred "expires" [ traveller; Value Date ];
+            pred "renewed" [ traveller; Value Date ];
+            pred "holiday" [ Value Date ];
+          ];
+      };
+    rules = [];
+    constraints = [];
+  }
+
+let bounds_known open_preds =
+  knowing
+    ~things:[ ("traveller", [ c "ana"; c "ben" ]) ]
+    ~open_preds
+    [
+      stated "expires" [ c "ben"; date 2029 3 1 ];
+      stated "renewed" [ c "ben"; date 2024 3 1 ];
+      stated "holiday" [ date 2027 1 1 ];
+    ]
+
+let bounded =
+  let every = forall "d" (Value Date) and some = exists "d" (Value Date) in
+  let late d = Atom (Less (date 2028 1 1, d))
+  and expires d = holds "expires" [ c "ben"; d ]
+  and renewed d = holds "renewed" [ c "ben"; d ]
+  and holiday d = holds "holiday" [ d ] in
+  [
+    every (fun d -> Implies (expires d, late d));
+    every (fun d -> Implies (Not (late d), Not (expires d)));
+    every (fun d -> Implies (late d, Implies (expires d, late d)));
+    every (fun d -> Implies (Or [ expires d; holiday d ], late d));
+    every (fun d -> Implies (Atom (Equal (d, date 2029 3 1)), late d));
+    every (fun d -> Iff (expires d, renewed d));
+    every (fun d -> Implies (expires d, Not (late d)));
+    some (fun d -> expires d);
+    some (fun d -> And [ expires d; And [] ]);
+    some (fun d -> Or [ expires d; holiday d ]);
+    some (fun d -> Not (Implies (expires d, Not (late d))));
+    every (fun d -> late d);
+  ]

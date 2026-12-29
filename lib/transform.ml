@@ -92,8 +92,8 @@ and junction parts make unit zero fs =
     in
     match fs with [ g ] -> g | fs -> make fs
 
-(** Takes apart nothing a quantifier's guard is read from: an implication with a
-    guard that is not constant is kept. *)
+(** An implication is kept as one, unless its condition is constant, so that it
+    still reads as it was written. *)
 let simplification =
   {
     name = "simplification";
@@ -173,8 +173,7 @@ and pull make fs =
 (** Every quantifier at the front, of a formula in negation normal form. A
     quantifier taken out of "and" (for every) or "or" (for some) changes the
     truth where there is nothing to go through, so the sorts must not be empty.
-    Evaluation may differ where a sort is not listed and a guard is moved
-    (status §4.1). *)
+    Evaluation may differ where a sort is not listed. *)
 let prenex_form =
   {
     name = "prenex form";

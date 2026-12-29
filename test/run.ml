@@ -421,6 +421,38 @@ let () =
          else "back as: " ^ String.concat "; " back))
     family.rules;
 
+  section "What bounds a date";
+  let kinds open_preds f =
+    let m = build bounds (bounds_known open_preds) in
+    let ask f =
+      match Model.evaluate m f with
+      | Ok v ->
+          check_verdict m "evaluation" v;
+          kind v
+      | Error _ -> "FAULT"
+    in
+    let v = ask f in
+    List.iter
+      (fun (tr : (formula, formula) Transform.t) ->
+        let w = ask (tr.apply f) in
+        if w <> v then Printf.printf "  %s changes it to %s\n" tr.name w)
+      [ Transform.simplification; Transform.negation_normal_form ];
+    let s =
+      match Search.verdict m f with Ok s -> kind s | Error _ -> "FAULT"
+    in
+    if s = v then v else v ^ " (search: " ^ s ^ ")"
+  in
+  List.iter
+    (fun f ->
+      Printf.printf "\n%s\n  %s; with \"expires\" open, %s\n" (Show.formula f)
+        (kinds [] f) (kinds [ "expires" ] f))
+    bounded;
+  ask (build bounds (bounds_known [])) (List.nth bounded 11);
+  ask
+    (build bounds (bounds_known []))
+    (forall "d" (Value Date) (fun d ->
+         Implies (holds "holiday" [ d ], holds "holiday" [ d ])));
+
   section "Checking derivations";
   let m = build travel travel_known in
   let ben_valid = holds "valid for" [ c "ben"; c "tokyo" ] in

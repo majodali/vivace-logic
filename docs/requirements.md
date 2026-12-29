@@ -157,10 +157,11 @@ needs, enters as evaluated predicates over known values.
 1. A rule that cannot be worked out from facts alone (`append`: a
    variable of a sort that is not listed) makes what it concludes unknown.
    Search will settle it.
-2. "For every" or "for some" over a sort that is not listed (dates) is
-   tried only on the things that could satisfy its guard, so that
-   `if expires(t, d) ... then` goes through the dates stated. Without a
-   guard it is unknown.
+2. *Ruled, L11.* "For every" or "for some" over a sort that is not listed
+   (dates) is tried on the things that could affect the answer, worked out
+   from the formula in negation normal form and simplified. Where nothing
+   bounds it, the values that known facts mention are tried for an example or
+   counterexample, and otherwise it is unknown.
 3. "Not derivable" rests on the completeness of the predicate and of
    everything its rules read. The result lists all of these.
 4. A predicate concluded where its own absence is read as false, directly
@@ -296,10 +297,11 @@ derivations (R10) is not built.
 
 **Chosen in building, open to correction.**
 
-1. Evaluation reads a guard for "for every" over a sort that is not listed
-   from `not p(x) or ...` as well as from `if p(x) then ...` (§8, point 2), so
-   that negation normal form keeps evaluation. Simplification keeps any
-   implication whose guard is not constant, for the same reason.
+1. *Replaced by L11.* As first built, these two transformations did not keep
+   evaluation in general, because evaluation read a guard only in certain
+   shapes: `for some d: expires(ben, d) and true` lost its answer when
+   simplified. Since L11 they do, on 60,000 random formulas over dates
+   (a check made once by hand, not yet part of the tests).
 2. Simplification removes only what holds in three-valued logic: "true" in
    an "and", "false" in an "or", repeats, double "not". It does not turn
    `p or not p` into true, which keeps equivalence but not evaluation.
