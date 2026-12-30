@@ -139,7 +139,8 @@ transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
 1. **A written notation** (R3), with the round-trip property test. The
-   notation is the maintainer's to rule on; options would come first.
+   options are in [notation.md](notation.md), with three questions waiting
+   for the maintainer.
 2. **Meta-rules** (L14), the first when a case needs it.
 3. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
    realistic interpretation, as acceptance cases.
@@ -154,6 +155,9 @@ and what was chosen; all of it is open to correction.
 - A bound is not carried from one variable to another through `d = e`, nor
   worked out from comparisons (`d` between two numbers): both are unknown to
   evaluation. Search settles some of the first.
+- A printed text can have two readings where a variable has the name of a
+  constant, or two free variables have one name. Mended with the notation
+  ([notation.md](notation.md) §4).
 - Numbers are whole numbers only; text is not ordered.
 - Each list sort is declared separately; there are no parametric sorts.
 - A constraint is only checked; nothing is derived from it.
