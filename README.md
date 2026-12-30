@@ -11,6 +11,7 @@ in OCaml.
 | [docs/status.md](docs/status.md) | Where the work stands and what is next. Read first |
 | [docs/requirements.md](docs/requirements.md) | Purpose, requirements, acceptance cases, what was built |
 | [docs/decisions.md](docs/decisions.md) | The maintainer's rulings, L1 onward |
+| [docs/mathematics.md](docs/mathematics.md) | How this project and `vivace-mathematics` relate |
 
 ## Build
 

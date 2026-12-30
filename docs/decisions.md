@@ -151,3 +151,14 @@ Chosen over marking variables where they stand and over capital letters
 
 It is a text of its own, `known for THEORY`, as L7 has it. The two may stand in
 one file, one after the other ([notation.md](notation.md) §5).
+
+## L20. A defined relationship with vivace-mathematics (2026-12-30)
+
+The two projects stay apart, and neither depends on the other. Logic is for
+rules and recorded facts; mathematics for calculation, equations and figures.
+They keep one table of words, borrow by copying, and name what would bring the
+question of merging back to the maintainer: [mathematics.md](mathematics.md).
+Chosen over merging now, which would rework tested code around a model whose
+purpose is not yet ruled, and over going on with nothing agreed, in which the
+two drift apart. It is M20 there, in place of the "no defined relationship" of
+M15.

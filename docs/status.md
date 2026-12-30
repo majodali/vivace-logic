@@ -63,6 +63,7 @@ The rulings are in [decisions.md](decisions.md). In short:
 | L17 | The notation is names with arguments, joined by words; sentences may be added |
 | L18 | Variables are declared above the rules that use them; an unknown name is refused |
 | L19 | What is known is written apart from the theory |
+| L20 | A defined relationship with `vivace-mathematics`: apart, one table of words, borrowing by copy ([mathematics.md](mathematics.md)) |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;

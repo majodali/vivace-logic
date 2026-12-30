@@ -33,3 +33,7 @@ dune promote                      # accept a changed output, after reading the d
   its own words, and say what would repair it where that is known.
 - Vivace (`majodali/vivace`) is the source of test cases and practice, not a
   dependency (L6).
+- Mathematics (`majodali/vivace-mathematics`) is a separate project with an
+  agreed boundary, words and way of borrowing (L20, `docs/mathematics.md`).
+  List copied code in `docs/status.md`, and raise the question of merging when
+  §4 of the agreement says so.
