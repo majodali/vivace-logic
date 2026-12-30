@@ -26,7 +26,10 @@ type role =
 type func = { fname : string; takes : sort list; gives : sort; role : role }
 (** A constant takes nothing. *)
 
-type pred = { pname : string; over : sort list }
+type pred = { pname : string; over : sort list; worked_out : bool }
+(** With [worked_out], only the rules of the theory show it: it is never stated,
+    nor open (L22). *)
+
 type signature = { sorts : string list; funcs : func list; preds : pred list }
 
 (** {1 Terms and formulas}

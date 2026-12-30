@@ -30,16 +30,17 @@ let rec plain = function
   | Exists (b, f) -> Exists (b, plain f)
 
 (** Whether two parts say the same: whatever variables are called, and in
-    whatever order functions and constants are declared. *)
+    whatever order functions, constants and facts are declared. *)
 let same a b =
   match (a, b) with
   | Theory a, Theory b ->
       let t = a.theory and u = b.theory in
       let funcs (t : theory) = List.sort compare t.signature.funcs in
+      let preds (t : theory) = List.sort compare t.signature.preds in
       a.name = b.name
       && t.signature.sorts = u.signature.sorts
       && funcs t = funcs u
-      && t.signature.preds = u.signature.preds
+      && preds t = preds u
       && List.equal equal_rule t.rules u.rules
       && List.equal
            (fun k l ->
@@ -157,6 +158,13 @@ let write_theory name (t : theory) =
       [] constants
   in
   let avoid = symbols sg in
+  let facts ~worked_out =
+    List.filter_map
+      (fun p ->
+        if p.worked_out = worked_out then Some (Words.name p.pname ^ over p.over)
+        else None)
+      sg.preds
+  in
   ("theory " ^ Words.label name)
   :: ""
   :: (on_one_line "sorts" (List.map Words.sort sg.sorts)
@@ -172,8 +180,8 @@ let write_theory name (t : theory) =
             constant_sorts)
      @ section "constructors" (List.map func (of_role Constructor))
      @ section "functions" (List.map func (of_role Function))
-     @ section "facts"
-         (List.map (fun p -> Words.name p.pname ^ over p.over) sg.preds))
+     @ section "facts" (facts ~worked_out:false)
+     @ section "worked out" (facts ~worked_out:true))
   @ (match section "rules" (write_rules avoid t.rules) with
     | [] -> []
     | lines -> "" :: lines)
@@ -931,6 +939,7 @@ let headings_of_theory =
     "constructors";
     "functions";
     "facts";
+    "worked out";
     "rules";
     "must hold";
   ]
@@ -1013,23 +1022,26 @@ let theory state sections =
   in
   let constructors = functions "constructors" Constructor in
   let functions = functions "functions" Function in
-  let preds =
-    each state sections "facts" (fun n ->
+  let places = ref [] in
+  let place what name at =
+    places := (Printf.sprintf "%s %S" what name, at) :: !places
+  in
+  let preds title worked_out =
+    each state sections title (fun n ->
         let r = on n in
         let pname = name r in
         let over = between_brackets r sort in
         at_end r;
-        [ { pname; over } ])
+        if worked_out then place title pname n.at;
+        [ { pname; over; worked_out } ])
   in
+  let facts = preds "facts" false in
+  let preds = facts @ preds "worked out" true in
   let signature =
     { sorts; funcs = constants @ constructors @ functions; preds }
   in
   let declared = List.length state.faults = before in
   let sections = if declared then sections else [] in
-  let places = ref [] in
-  let place what name at =
-    places := (Printf.sprintf "%s %S" what name, at) :: !places
-  in
   let rule vars n =
     let label, rest = labelled n in
     let name = label_name n.at label in

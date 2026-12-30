@@ -1161,7 +1161,7 @@ valid for(ana, tokyo)
 FALSE
   false: valid for(ana, tokyo) (not derivable)
     not by rule "valid for a trip": there is no expires(ana, expiry)
-  resting on: every true "expires" is known; every true "valid for" is known
+  resting on: every true "expires" is known
 search agrees
 
 valid for(t, tokyo)
@@ -1222,6 +1222,16 @@ unsound_conditions.logic:
 line 10: rule "a", condition 1: "dig" is not a declared predicate.
 line 11: rule "b", condition 1: p is a person, where "dug" takes a bed (place 1).
 line 12: rule "c", condition 2: only whole numbers and dates are in order, and b is a bed.
+
+unsound_worked_out.logic:
+line 2: the signature: the predicate "open" is declared twice, under "facts" and under "worked out".
+line 11: worked out "ready": no rule shows it true, so it could never hold. Write a rule for it, or list it under "facts" if it is to be stated.
+line 12: worked out "idle": no rule shows it true, so it could never hold. Write a rule for it, or list it under "facts" if it is to be stated.
+
+stated_worked_out.logic:
+line 16: the interpretation: "ready" is marked open, and is only worked out: it holds where the rules show it, and nowhere else. Mark open what its rules read, where that is not all known.
+line 21: the stated fact ready(south): "ready" is only worked out, by the rules of the theory, and is not stated. State what it follows from; or, if it may be stated too, list it in the theory under "facts".
+line 22: the stated fact open(): "open" is only worked out, by the rules of the theory, and is not stated. State what it follows from; or, if it may be stated too, list it in the theory under "facts".
 
 == "For every" in a rule's conditions (L21) ==
 

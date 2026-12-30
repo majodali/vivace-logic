@@ -15,16 +15,18 @@ facts:
   dug over(bed)
   sown on(bed, date)
   sown(bed)
-  ready(bed)
   water connected()
-  garden open()
   plumber quotes(whole number)
   opens on(date)
   latest sowing day(date)
   finished(person, work)
   confirmed(person, work)
-  checked by(work, person)
   part of(work, work)
+# Nobody states these (F21).
+worked out:
+  ready(bed)
+  garden open()
+  checked by(work, person)
   had a hand in(person, work)
 
 rules:
@@ -43,10 +45,6 @@ rules:
     did a part: had a hand in(p, w) if had a hand in(p, v) and part of(v, w)
 
 must hold:
-  # The rule says when the garden is open; this, that it is open only then, though
-  # someone states that it is.
-  what open means: garden open() if and only if
-    (water connected() and (for every bed b: dug over(b) and sown(b)))
   the confirmer is not the finisher: for every person p: for every work w:
     not (confirmed(p, w) and finished(p, w))
   one sowing day: for every bed b: for every date d: for every date e:

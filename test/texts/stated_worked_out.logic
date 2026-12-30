@@ -1,0 +1,24 @@
+# What is only worked out is not stated, one way or the other, nor open.
+theory garden
+sorts: bed
+constants:
+  bed: north, south
+facts:
+  dug(bed)
+worked out:
+  ready(bed)
+  open()
+rules:
+  for any bed b:
+    dug is ready: ready(b) if dug(b)
+  all ready: open() if (for every bed b: ready(b))
+
+known for garden
+things:
+  bed: north, south
+stated:
+  dug(north)
+  not ready(south)
+  open() from "claimed by Ana"
+open:
+  ready

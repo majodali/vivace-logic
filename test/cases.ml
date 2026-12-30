@@ -8,7 +8,7 @@ let named s = Named s
 let const ?(role = Constructor) name sort =
   { fname = name; takes = []; gives = named sort; role }
 
-let pred pname over = { pname; over }
+let pred ?(worked_out = false) pname over = { pname; over; worked_out }
 let c name = Apply (name, [])
 let fact pred args = { pred; args }
 let holds pred args = Atom (Holds (fact pred args))

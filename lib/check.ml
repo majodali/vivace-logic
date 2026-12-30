@@ -46,8 +46,13 @@ let signature_in c =
     (twice (List.map (fun f -> f.fname) sg.funcs));
   List.iter
     (fun s ->
+      let both =
+        List.exists (fun p -> p.pname = s && p.worked_out) sg.preds
+        && List.exists (fun p -> p.pname = s && not p.worked_out) sg.preds
+      in
       fault c "the signature"
-        (Printf.sprintf "the predicate %S is declared twice." s))
+        (Printf.sprintf "the predicate %S is declared twice%s." s
+           (if both then ", under \"facts\" and under \"worked out\"" else "")))
     (twice (List.map (fun p -> p.pname) sg.preds));
   let sort_ok at s =
     if not (declared sg s) then
@@ -221,6 +226,17 @@ let theory (t : theory) =
             (Printf.sprintf "two constraints are named %S." n))
         (twice (List.map (fun k -> k.constraint_name) t.constraints));
       List.iter
+        (fun p ->
+          let shows (r : rule) =
+            r.conclude.positive && r.conclude.about.pred = p.pname
+          in
+          if p.worked_out && not (List.exists shows t.rules) then
+            fault c
+              (Printf.sprintf "worked out %S" p.pname)
+              "no rule shows it true, so it could never hold. Write a rule for \
+               it, or list it under \"facts\" if it is to be stated.")
+        t.signature.preds;
+      List.iter
         (fun r ->
           let at = Printf.sprintf "rule %S" r.rule_name in
           fact c at [] r.conclude.about;
@@ -256,6 +272,9 @@ let rec constructed sg = function
   | Var _ | Bound _ -> false
 
 let interpretation sg (k : Interpretation.t) =
+  let worked_out p =
+    match find_pred sg p with Some p -> p.worked_out | None -> false
+  in
   run sg (fun c ->
       List.iter
         (fun s ->
@@ -302,6 +321,13 @@ let interpretation sg (k : Interpretation.t) =
             Printf.sprintf "the stated fact %s" (Show.fact st.fact.about)
           in
           fact c at [] st.fact.about;
+          if worked_out st.fact.about.pred then
+            fault c at
+              (Printf.sprintf
+                 "%S is only worked out, by the rules of the theory, and is \
+                  not stated. State what it follows from; or, if it may be \
+                  stated too, list it in the theory under \"facts\"."
+                 st.fact.about.pred);
           List.iter
             (fun t ->
               if not (ground t) then
@@ -359,5 +385,12 @@ let interpretation sg (k : Interpretation.t) =
           if find_pred sg p = None then
             fault c "the interpretation"
               (Printf.sprintf
-                 "%S is marked open and is not a declared predicate." p))
+                 "%S is marked open and is not a declared predicate." p)
+          else if worked_out p then
+            fault c "the interpretation"
+              (Printf.sprintf
+                 "%S is marked open, and is only worked out: it holds where \
+                  the rules show it, and nowhere else. Mark open what its \
+                  rules read, where that is not all known."
+                 p))
         k.open_preds)

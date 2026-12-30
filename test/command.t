@@ -11,7 +11,7 @@ The command: what must hold is checked, and what is asked is answered.
     FALSE
       false: valid for(ana, tokyo) (not derivable)
         not by rule "valid for a trip": there is no expires(ana, expiry)
-      resting on: every true "expires" is known; every true "valid for" is known
+      resting on: every true "expires" is known
   
   ask for any traveller t: valid for(t, tokyo)
     t = ben
@@ -40,7 +40,7 @@ Why, for every answer:
     FALSE
       false: valid for(ana, tokyo) (not derivable)
         not by rule "valid for a trip": there is no expires(ana, expiry)
-      resting on: every true "expires" is known; every true "valid for" is known
+      resting on: every true "expires" is known
   
   ask for any traveller t: valid for(t, tokyo)
     t = ben
@@ -146,6 +146,10 @@ What cannot be read, or used:
   texts/circular_conditions.logic: rule "one idles": "idle" is concluded where "idle" itself is not derivable. What is not derived cannot be read as false while it is still being worked out. Mark "idle" open, or break the cycle.
   [2]
 
+  $ vivace-logic texts/circular_worked_out.logic
+  texts/circular_worked_out.logic: rule "waits for itself": "waits" is concluded where "waits" itself is not derivable. What is not derived cannot be read as false while it is still being worked out. Break the cycle.
+  [2]
+
   $ vivace-logic texts/family_known.logic
   texts/family_known.logic:1: there is no theory family above, or given.
   [2]
@@ -193,7 +197,6 @@ beds sown:
   == garden ==
   
   must hold:
-    what open means: holds
     the confirmer is not the finisher: holds
     one sowing day: holds
     one opening day: holds
@@ -207,7 +210,7 @@ beds sown:
       false: garden open() (not derivable)
         not by rule "the garden is open": a condition fails
           false: water connected() (not derivable)
-      resting on: every true "garden open" is known; every true "water connected" is known
+      resting on: every true "water connected" is known
   
   ask for any bed b: ready(b)
     b = South Bed
@@ -218,24 +221,13 @@ beds sown:
     b = Herb Spiral
     no others
   
-  confirmed by the checker: 12 (resting in part on a search having covered everything: 6)
+  confirmed by the checker: 11 (resting in part on a search having covered everything: 6)
 
 That it is open, stated by hand (F21):
 
-  $ vivace-logic garden.logic garden-claimed.logic | grep -A 12 "what open means"
-    what open means: DOES NOT HOLD
-      FALSE
-        false: garden open() if and only if (water connected() and (for every bed b: dug over(b) and sown(b)))
-          true: garden open() (stated: claimed by Ana)
-          false: water connected() and (for every bed b: dug over(b) and sown(b))
-            false: water connected() (not derivable)
-        resting on: every true "water connected" is known
-    the confirmer is not the finisher: holds
-    one sowing day: holds
-    one opening day: holds
-    one quote: holds
-    the quote is at most 1200: holds
-    open by May: holds
+  $ vivace-logic garden.logic garden-claimed.logic
+  garden-claimed.logic:34: the stated fact garden open(): "garden open" is only worked out, by the rules of the theory, and is not stated. State what it follows from; or, if it may be stated too, list it in the theory under "facts".
+  [2]
 
 "The confirmer is not the finisher" (F15), broken by Ana, and then met by Ben:
 
@@ -250,7 +242,6 @@ That it is open, stated by hand (F21):
   == garden ==
   
   must hold:
-    what open means: holds
     the confirmer is not the finisher: DOES NOT HOLD
       FALSE
         false: for every person p: for every work w: not (confirmed(p, w) and finished(p, w)) (not so for Ana)
@@ -286,7 +277,7 @@ That it is open, stated by hand (F21):
   ask for any person p: checked by(opening the garden, p)
     none
   
-  confirmed by the checker: 9 (resting in part on a search having covered everything: 6)
+  confirmed by the checker: 8 (resting in part on a search having covered everything: 6)
   [1]
 
   $ vivace-logic garden.logic garden-2027-04-08.logic | sed -n '/^ask for/,$p'
@@ -297,7 +288,7 @@ That it is open, stated by hand (F21):
   ask for any person p: checked by(opening the garden, p) and not had a hand in(p, opening the garden)
     none
   
-  confirmed by the checker: 10 (resting in part on a search having covered everything: 6)
+  confirmed by the checker: 9 (resting in part on a search having covered everything: 6)
 
 "At most one" (H7), where a new day replaces the old, and what follows from it:
 
@@ -333,7 +324,7 @@ That it is open, stated by hand (F21):
               not by rule "replaced", given day recorded(2027-06-19, 2027-05-10): a condition fails
                 false: 2027-05-10 < 2027-05-10 (worked out)
         true: 2027-04-20 < 2027-06-19 (worked out)
-      resting on: every true "day recorded" is known; every true "day replaced" is known
+      resting on: every true "day recorded" is known
   
   ask: booking stands(the removal firm)
     FALSE
@@ -346,7 +337,7 @@ That it is open, stated by hand (F21):
                   true: day recorded(2027-06-12, 2027-03-02) (stated: Mira, 2027-03-02)
                   true: day recorded(2027-06-19, 2027-05-10) (stated: Mira, 2027-05-10)
                   true: 2027-03-02 < 2027-05-10 (worked out)
-      resting on: every true "booked" is known; every true "booking stands" is known; every true "day recorded" is known; every true "moving day" is known
+      resting on: every true "booked" is known; every true "day recorded" is known
   
   confirmed by the checker: 5 (resting in part on a search having covered everything: 2)
 
@@ -390,7 +381,7 @@ Two days recorded at once:
                       not by rule "replaced", given day recorded(2027-06-26, 2027-05-10): a condition fails
                         false: 2027-05-10 < 2027-05-10 (worked out)
               false: 2027-06-19 = 2027-06-26 (worked out)
-        resting on: every true "day recorded" is known; every true "day replaced" is known
+        resting on: every true "day recorded" is known
     one quote from each: holds
   
   ask for any date d: moving day(d)
@@ -422,12 +413,12 @@ does not come with the work (F21):
     FALSE
       false: notice day known(the flat) (not derivable)
         not by rule "notice is known": there is no notice recorded(the flat, d)
-      resting on: every true "notice day known" is known; every true "notice recorded" is known
+      resting on: every true "notice recorded" is known
   
   ask: notice in time(the flat)
     FALSE
       false: notice in time(the flat) (not derivable)
         not by rule "notice before the move": there is no notice recorded(the flat, d)
-      resting on: every true "notice in time" is known; every true "notice recorded" is known
+      resting on: every true "notice recorded" is known
   
   confirmed by the checker: 4 (resting in part on a search having covered everything: 2)

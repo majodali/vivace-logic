@@ -1,0 +1,14 @@
+theory garden
+sorts: bed
+constants:
+  bed: north
+worked out:
+  waits(bed)
+rules:
+  for any bed b:
+    waits for itself: waits(b) if not waits(b)
+
+known for garden
+things:
+  bed: north
+ask: waits(north)

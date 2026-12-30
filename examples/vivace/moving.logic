@@ -15,8 +15,8 @@ facts:
   notice recorded(home, date)
   letter sent(home)
   booked(firm, date)
-
-  # What follows.
+# What follows.
+worked out:
   day replaced(date, date)
   moving day(date)
   quote(firm, whole number)

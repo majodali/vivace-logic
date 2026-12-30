@@ -1,0 +1,17 @@
+# What is only worked out needs a rule that shows it.
+theory garden
+sorts: bed
+constants:
+  bed: north, south
+facts:
+  dug(bed)
+  sown(bed)
+  open()
+worked out:
+  ready(bed)
+  idle(bed)
+  open()
+rules:
+  for any bed b:
+    not while dug: not idle(b) if dug(b)
+  opens: open() if dug(north)

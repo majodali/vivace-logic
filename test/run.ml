@@ -757,6 +757,8 @@ let () =
       "unsound.logic";
       "misread_conditions.logic";
       "unsound_conditions.logic";
+      "unsound_worked_out.logic";
+      "stated_worked_out.logic";
     ];
 
   section "\"For every\" in a rule's conditions (L21)";

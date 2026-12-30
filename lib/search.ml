@@ -2025,7 +2025,7 @@ let explaining (m : Model.t) =
     | Every_instance xs -> List.exists (fun (_, d) -> unexplained d) xs
     | _ -> false
   in
-  fun ?(told = false) (a : O.answer) ->
+  let explained told (a : O.answer) =
     if !given_up || not (unexplained a.derivation) then a
     else
       let clean, telling = Lazy.force ready in
@@ -2036,6 +2036,10 @@ let explaining (m : Model.t) =
       | exception (Out_of_steps | Stack_overflow) ->
           given_up := true;
           a
+  in
+  fun ?(told = false) a ->
+    let a = explained told a in
+    { a with rests_on = Model.assumed m a.rests_on }
 
 (** {1 Asking} *)
 

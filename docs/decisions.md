@@ -172,3 +172,12 @@ explanation spoke of that. Rules written before stay as they were. Conditions
 are still joined by "and" alone: for "or", a rule for each. Chosen over making
 the invented fact out of sight, which the explanation would have had to hide,
 and over leaving it to the writer.
+
+## L22. A theory may mark a fact as only worked out (2026-12-30)
+
+Facts listed under `worked out`, beside `facts`, are shown by the rules of the
+theory and are never stated: `garden open()` claimed by hand is refused, at its
+line. Chosen over refusing it for whatever a rule concludes, since some facts
+are rightly both (`sown(South Bed)` stated, `sown(North Bed)` following from its
+day), and over leaving it to a constraint, which catches it only where someone
+thought to write one (F21).

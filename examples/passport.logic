@@ -9,6 +9,7 @@ constants:
 facts:
   expires(traveller, date)
   returns(trip, date)
+worked out:
   valid for(traveller, trip)
 
 rules:

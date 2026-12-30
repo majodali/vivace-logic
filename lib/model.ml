@@ -1160,9 +1160,15 @@ let build ?(limit = 100_000) (theory : theory) (known : Interpretation.t) =
                                (fst a) (fst b) (fst b) (fst a))
                           ^ Printf.sprintf
                               " What is not derived cannot be read as false \
-                               while it is still being worked out. Mark %S \
-                               open, or break the cycle."
-                              (fst b);
+                               while it is still being worked out. %s"
+                              (if
+                                 List.exists
+                                   (fun p -> p.pname = fst b && p.worked_out)
+                                   sg.preds
+                               then "Break the cycle."
+                               else
+                                 Printf.sprintf
+                                   "Mark %S open, or break the cycle." (fst b));
                       };
                     ])
             es)
@@ -1267,16 +1273,29 @@ let work_out m =
 
 (** {1 Asking} *)
 
-let answer (e : entry) =
-  { O.bindings = []; derivation = e.d; rests_on = e.rests }
+(** What an answer takes to be known. Not that every true fact is, of what is
+    only worked out: nobody could have stated one (L22). What its rules read is
+    there as well. *)
+let assumed m rests =
+  let worked_out p =
+    List.exists (fun q -> q.pname = p && q.worked_out) m.theory.signature.preds
+  in
+  List.filter
+    (function
+      | O.Complete_pred p -> not (worked_out p) | O.Complete_sort _ -> true)
+    rests
+
+let answer m (e : entry) =
+  { O.bindings = []; derivation = e.d; rests_on = assumed m e.rests }
 
 let verdict m f =
   work_out m;
   match eval m f with
-  | { about = Some (p, n); _ } -> O.Contradiction (answer p, answer n)
+  | { about = Some (p, n); _ } -> O.Contradiction (answer m p, answer m n)
   | { truth = U; why; _ } -> O.Unknown why
   | r ->
-      let a = { O.bindings = []; derivation = deriv r; rests_on = r.rests } in
+      let rests_on = assumed m r.rests in
+      let a = { O.bindings = []; derivation = deriv r; rests_on } in
       if r.truth = T then O.True a else O.False a
 
 (** The truth of a closed formula. *)
@@ -1293,5 +1312,7 @@ let constraints m =
 (** Every fact both derived or stated true and false. *)
 let contradictions m =
   work_out m;
-  U.Keyed.fold (fun _ (p, n) acc -> (answer p, answer n) :: acc) m.disputed []
+  U.Keyed.fold
+    (fun _ (p, n) acc -> (answer m p, answer m n) :: acc)
+    m.disputed []
   |> List.sort compare

@@ -36,7 +36,8 @@ As OCaml types: `lib/logic.ml`. The other parts of §2 are
 - **Sort.** A type of thing. Every term has one.
 - **Function symbol.** With argument sorts and a result sort. A constant
   has no arguments.
-- **Predicate symbol.** With argument sorts.
+- **Predicate symbol.** With argument sorts. It may be marked as only worked
+  out: shown by the rules, never stated (L22).
 - **Term.** A variable, or a function symbol applied to terms.
 - **Formula.** A predicate applied to terms; equality; not, and, or,
   implies, if and only if; for all and there exists, each over a sort.
@@ -363,9 +364,9 @@ text is in [examples/passport.logic](../examples/passport.logic).
 
 - A text is parts, each with its headings at the margin and what they hold set
   in beneath: `theory NAME` (`sorts`, `constants`, `constructors`,
-  `functions`, `facts`, `rules`, `must hold`), `known for THEORY` (`things`,
-  `stated`, `values`, `open`, `open sorts`), and `ask: FORMULA` or `ask for any
-  person x: FORMULA`, asked of what is above it.
+  `functions`, `facts`, `worked out`, `rules`, `must hold`), `known for THEORY`
+  (`things`, `stated`, `values`, `open`, `open sorts`), and `ask: FORMULA` or
+  `ask for any person x: FORMULA`, asked of what is above it.
 - Formulas: `not`, `and`, `or`, `if ... then ...`, `if and only if`, `for every
   person p: ...`, `for some person p: ...`, `true`, `false`; `=`, `!=`, `<`,
   `<=`. Values: `12`, `2027-04-20`, `"text"`.
@@ -449,9 +450,10 @@ the water, so nobody confirmed who "had a hand in" the work.
    bed is ready" took two rules and an invented fact, `some bed waits()`, and
    the explanation spoke of that fact. It is what the writers of Vivace's trials
    reached for first. The garden now says it outright (§16).
-2. *A theory cannot say that a fact is only worked out.* `garden open()` can be
-   stated by hand, and is then true. The constraint that says what open means
-   catches it here; without one nothing would.
+2. *Ruled, L22.* A theory could not say that a fact is only worked out. `garden
+   open()` could be stated by hand, and was then true, unless a constraint said
+   what open means. It is now marked, and stating it is refused (§17); the
+   constraint is gone.
 3. *What is known on one day repeats what was known the day before,* and the
    things of each sort repeat the constants.
 4. *No arithmetic on dates, and no decimals.* "14 days before the opening day"
@@ -511,3 +513,29 @@ that asked for it.
   once that fact is shown false. It could miss a contradiction. This was so
   before L21, with no "for every" in the rules (`test/texts/open_facts.logic`).
 - A fault in a formula names a bound variable by its name, not as `?0`.
+
+## 17. As built: facts that are only worked out (2026-12-30)
+
+L22. `Logic.pred` has a mark, `worked_out`; in the notation such facts are listed
+under `worked out:` in place of `facts:`.
+
+- A stated fact of the kind is refused, true or false, with what to do instead.
+- An answer no longer says that it rests on every true `garden open` being
+  known: nobody could have stated one. It still rests on what the rules read.
+  Evaluation and search give the same answers as without the mark, for the same
+  reasons; the random properties compare the two.
+- `examples/vivace` marks what follows in both its theories, and
+  `examples/passport.logic` in its own.
+
+**Chosen in building, open to correction.**
+
+1. A fact that is only worked out cannot be marked open either. "Open" says that
+   there may be more of them than are known, and here the rules say what there
+   is. The message advises marking open what the rules read. This is the choice
+   easier to take back: to allow it later would spoil no text written before.
+2. One that no rule shows true is refused, as it could never hold. A rule that
+   only says when it is false is not enough.
+3. A rule with no conditions may still conclude one. That is the theory
+   speaking, not what is known on a day.
+4. Where one is concluded for want of itself, the advice is to break the cycle,
+   and not, as for others, to mark it open.

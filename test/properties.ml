@@ -212,6 +212,60 @@ let rests_on_all_it_needs case m =
               e || s)
             case)
 
+(** The case with every predicate marked as only worked out that could be: some
+    rule shows it, and it is neither stated nor open (L22). *)
+let marked case =
+  let could_be p =
+    List.exists
+      (fun (r : rule) -> r.conclude.positive && r.conclude.about.pred = p)
+      case.rules
+    && (not (List.exists (fun (f : fact) -> f.pred = p) case.facts))
+    && not (List.mem p case.opens)
+  in
+  let preds =
+    List.map
+      (fun p -> { p with worked_out = could_be p.pname })
+      case.signature.preds
+  in
+  { case with signature = { case.signature with preds } }
+
+(** Marking what is only worked out changes no answer, and takes from what it
+    rests on that every true fact of the kind is known, and nothing else. *)
+let marking_changes_nothing case m =
+  let case' = marked case in
+  let is_marked p =
+    List.exists (fun q -> q.pname = p && q.worked_out) case'.signature.preds
+  in
+  if case' = case then 0
+  else
+    let m' = ok (Model.build (theory case') (known case')) in
+    let without (a : O.answer) =
+      let assumed = function
+        | O.Complete_pred p -> not (is_marked p)
+        | Complete_sort _ -> true
+      in
+      { a with rests_on = List.filter assumed a.rests_on }
+    in
+    let same f who ask =
+      let v = ask m f and v' = ask m' f in
+      let v =
+        match v with
+        | O.True a -> O.True (without a)
+        | False a -> False (without a)
+        | Contradiction (a, b) -> Contradiction (without a, without b)
+        | Unknown _ -> v
+      in
+      if said v <> said v' || rests_on v <> rests_on v' then
+        differ f (who, v) ("with what is worked out marked", v');
+      settled v
+    in
+    count
+      (fun f ->
+        let e = same f "evaluation" evaluate in
+        let s = same f "search" (fun m f -> search m f) in
+        e || s)
+      case
+
 (** Every instance of the rules over what is listed. *)
 let instances case =
   List.concat_map
@@ -445,6 +499,10 @@ let of_people =
         holds_of = rests_on_all_it_needs;
       };
       {
+        name = "marking what is worked out changes nothing";
+        holds_of = marking_changes_nothing;
+      };
+      {
         name = "contradictions are contained";
         holds_of = contradictions_contained;
       };
@@ -663,7 +721,8 @@ let renamed r case =
             case.signature.funcs;
         preds =
           List.map
-            (fun p -> { pname = a_pred p.pname; over = List.map sort p.over })
+            (fun p ->
+              { p with pname = a_pred p.pname; over = List.map sort p.over })
             case.signature.preds;
       };
     things = List.map (fun (s, xs) -> (a_sort s, List.map term xs)) case.things;
@@ -759,6 +818,7 @@ let notation r =
     if one_in r 3 then about_dates ~quantified r else about_people ~quantified r
   in
   let case = if one_in r 4 then case else renamed r case in
+  let case = if one_in r 2 then case else marked case in
   let parts = parts_of case in
   match
     Check.theory
