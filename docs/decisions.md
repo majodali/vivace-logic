@@ -129,3 +129,25 @@ of formulas while it still fails. The project keeps to OCaml and dune. Chosen
 over QCheck, a well-known library that would have been the first dependency:
 its generators would still have had to be written for rule sets, and how to
 make one smaller too.
+
+## L17. The notation is names with arguments, joined by words (2026-12-30)
+
+`ancestor(x, z) if ancestor(x, y) and parent(y, z)`: what results were already
+printed in. Later a predicate may be declared as a sentence, `{person} is an
+ancestor of {person}`, and is then written so everywhere; texts written before
+stay valid. The time for that is when Vivace's own cases are stated here.
+Chosen over sentences from the start and over the symbols of logic
+programming ([notation.md](notation.md) §3).
+
+## L18. Variables are declared above the rules that use them (2026-12-30)
+
+`for any person x, y:`. Any other name that nothing declares is refused, so
+that a misspelt constant never becomes a variable. A name that is both a
+variable and a constant is refused; one that would be printed so gets a prime.
+Chosen over marking variables where they stand and over capital letters
+([notation.md](notation.md) §4).
+
+## L19. What is known is written apart from the theory (2026-12-30)
+
+It is a text of its own, `known for THEORY`, as L7 has it. The two may stand in
+one file, one after the other ([notation.md](notation.md) §5).

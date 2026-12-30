@@ -1,0 +1,6 @@
+theory names
+sorts: person, date
+facts:
+  search and rescue(person)
+  2nd in line(person)
+  p(person

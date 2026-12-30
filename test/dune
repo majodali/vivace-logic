@@ -1,3 +1,6 @@
 (tests
  (names run properties)
+ (deps
+  (glob_files texts/*.logic)
+  ../examples/passport.logic)
  (libraries vivace_logic))

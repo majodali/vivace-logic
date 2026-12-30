@@ -1,0 +1,33 @@
+theory travel
+sorts: traveller, trip
+constants:
+  traveller: ana, ben
+facts:
+  expires(traveller, date)
+  valid(traveller)
+rules:
+  for any traveller t and date d:
+    one: valid(t) if expires(t, d) or valid(anna)
+    two: valid(anna) if expires(t, d)
+    three: valid(t) if expires(d, t)
+    four: valid(t) if expird(t, d)
+    five: d = d if valid(t)
+    six: valid(t) if d > 2027-01-01
+    seven: valid(q)
+  for any traveller ana:
+    eight: valid(ana)
+  for any traveller t, trip r:
+    nine: valid(t)
+must hold:
+  a: valid(ana) and valid(ben) or valid(ana)
+  b: for every traveller t: for every traveller t: valid(t)
+  c: if valid(ana) then valid(ben) and valid(ana)
+  d: for every travellers: valid(ana)
+  e: valid(ana) and for every date d: d = d
+  f: valid(ana) = 3
+  g: ana
+  h: for every trp r: valid(ana)
+rules:
+  ten: valid(ana)
+known for travl
+ask: valid(ana)

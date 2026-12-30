@@ -6,46 +6,81 @@ let value = function
   | Int_value n -> string_of_int n
   | Date_value { year; month; day } ->
       Printf.sprintf "%04d-%02d-%02d" year month day
-  | Text_value s -> Printf.sprintf "%S" s
+  | Text_value s -> Words.text s
 
 let sort = function
-  | Named s -> s
+  | Named s -> Words.sort s
   | Value Int -> "whole number"
   | Value Date -> "date"
   | Value Text -> "text"
 
 (** [names] holds the names of the bound variables, innermost first. *)
 let rec term ?(names = []) = function
-  | Var v -> v.name
+  | Var v -> Words.variable v.name
   | Bound i -> (
       match List.nth_opt names i with
-      | Some n -> n
+      | Some n -> Words.variable n
       | None -> "?" ^ string_of_int i)
-  | Apply (f, []) -> f
+  | Apply (f, []) -> Words.name f
   | Apply (f, ts) ->
-      f ^ "(" ^ String.concat ", " (List.map (term ~names) ts) ^ ")"
+      Words.name f ^ "(" ^ String.concat ", " (List.map (term ~names) ts) ^ ")"
   | Literal v -> value v
 
-let fact ?(names = []) { pred; args } =
-  pred ^ "(" ^ String.concat ", " (List.map (term ~names) args) ^ ")"
+(** {2 Names apart}
 
-let atom ?(names = []) = function
-  | Holds f -> fact ~names f
+    No two variables of one text have one name, nor a variable that of a
+    constant: the text would have two readings. One that would gets a prime. *)
+
+(** The names of the functions and constants in a formula. *)
+let symbols f =
+  let rec go acc = function
+    | Apply (f, ts) -> List.fold_left go (f :: acc) ts
+    | _ -> acc
+  in
+  List.fold_left go [] (terms_of f)
+
+let rec unlike taken n =
+  let n = if n = "" then "x" else n in
+  if List.mem n taken then unlike taken (n ^ "'") else n
+
+(** Each variable with itself under a name of its own. *)
+let apart taken vars =
+  List.fold_left
+    (fun (taken, acc) (v : var) ->
+      let name = unlike taken v.name in
+      (name :: taken, (v, Var { v with name }) :: acc))
+    (taken, []) vars
+  |> fun (_, renamed) -> List.rev renamed
+
+(** {2 Formulas and rules} *)
+
+let written_atom ~names = function
+  | Holds { pred; args } ->
+      Words.name pred ^ "("
+      ^ String.concat ", " (List.map (term ~names) args)
+      ^ ")"
   | Equal (a, b) -> term ~names a ^ " = " ^ term ~names b
   | Less (a, b) -> term ~names a ^ " < " ^ term ~names b
   | At_most (a, b) -> term ~names a ^ " <= " ^ term ~names b
 
-let formula ?(names = []) f =
-  let fresh names hint =
-    let rec go h = if List.mem h names then go (h ^ "'") else h in
-    go hint
-  in
+(** [avoid]: the names of constants that the formula may not mention. *)
+let formula ?(avoid = []) f =
+  let constants = avoid @ symbols f in
+  let renamed = apart constants (free_vars f) in
+  let f = substitute renamed f in
+  let taken = constants @ List.map (fun (v : var) -> v.name) (free_vars f) in
   let rec go names f =
     let inner g =
       match g with Atom _ | Not _ -> go names g | _ -> "(" ^ go names g ^ ")"
     in
+    let quantified word (b : binder) g =
+      let n = unlike (names @ taken) b.hint in
+      Printf.sprintf "for %s %s %s: %s" word (sort b.ranges_over)
+        (Words.variable n)
+        (go (n :: names) g)
+    in
     match f with
-    | Atom a -> atom ~names a
+    | Atom a -> written_atom ~names a
     | Not (Atom (Equal (a, b))) -> term ~names a ^ " != " ^ term ~names b
     | Not g -> "not " ^ inner g
     | And [] -> "true"
@@ -54,27 +89,54 @@ let formula ?(names = []) f =
     | Or gs -> String.concat " or " (List.map inner gs)
     | Implies (a, b) -> "if " ^ inner a ^ " then " ^ inner b
     | Iff (a, b) -> inner a ^ " if and only if " ^ inner b
-    | Forall (b, g) ->
-        let n = fresh names b.hint in
-        Printf.sprintf "for every %s %s: %s" (sort b.ranges_over) n
-          (go (n :: names) g)
-    | Exists (b, g) ->
-        let n = fresh names b.hint in
-        Printf.sprintf "for some %s %s: %s" (sort b.ranges_over) n
-          (go (n :: names) g)
+    | Forall (b, g) -> quantified "every" b g
+    | Exists (b, g) -> quantified "some" b g
   in
-  go names f
+  go [] f
 
-let condition (c : condition) =
-  if c.wanted then atom c.atom else formula (Not (Atom c.atom))
+let atom a = formula (Atom a)
+let fact f = atom (Holds f)
 
-let rule r =
-  let head =
-    (if r.conclude.positive then "" else "not ") ^ fact r.conclude.about
+(** A rule with its variables named apart, and under those names. *)
+let rule_apart ?(avoid = []) r =
+  let parts =
+    And
+      (Atom (Holds r.conclude.about)
+      :: List.map (fun (c : condition) -> Atom c.atom) r.given)
+  in
+  let renamed = apart (avoid @ symbols parts) (free_vars parts) in
+  let atom a =
+    match substitute renamed (Atom a) with Atom a -> a | _ -> assert false
+  in
+  let about =
+    {
+      r.conclude.about with
+      args = List.map (substitute_term renamed) r.conclude.about.args;
+    }
+  in
+  {
+    r with
+    conclude = { r.conclude with about };
+    given =
+      List.map (fun (c : condition) -> { c with atom = atom c.atom }) r.given;
+  }
+
+let conclusion c =
+  (if c.positive then "" else "not ") ^ written_atom ~names:[] (Holds c.about)
+
+let rule ?avoid r =
+  let r = rule_apart ?avoid r in
+  let condition (c : condition) =
+    match c with
+    | { wanted = true; atom } -> written_atom ~names:[] atom
+    | { atom = Equal (a, b); _ } -> term a ^ " != " ^ term b
+    | { atom; _ } -> "not " ^ written_atom ~names:[] atom
   in
   match r.given with
-  | [] -> head
-  | cs -> head ^ " if " ^ String.concat " and " (List.map condition cs)
+  | [] -> conclusion r.conclude
+  | cs ->
+      conclusion r.conclude ^ " if "
+      ^ String.concat " and " (List.map condition cs)
 
 (** {1 Results} *)
 

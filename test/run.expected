@@ -1031,6 +1031,185 @@ no explanation: refused, at valid for(ana, tokyo): it is not part of its own exp
 the same said of ben: refused, at valid for(ben, tokyo): a part is about expires(ana, expiry), where the condition of rule "valid for a trip" is expires(ben, expiry).
 a stated fact said absent: refused, at returns(tokyo, 2027-04-20): returns(tokyo, 2027-04-20) is stated, and is left out.
 
+== The notation (L17 to L19) ==
+
+theory beds
+
+sorts: bed
+constants:
+  bed: north, south
+facts:
+  dug(bed)
+  sown(bed)
+
+must hold:
+  every bed is ready: for every bed b: dug(b) and sown(b)
+
+known for beds
+
+things:
+  bed: north, south
+stated:
+  dug(north)
+  sown(north)
+open: sown
+(read back the same)
+
+theory work
+
+sorts: person, outcome
+constants:
+  person: ana, ben
+  outcome: o1, o2
+functions:
+  finisher of(outcome): person
+facts:
+  confirms(person, outcome)
+  finishes(person, outcome)
+  may confirm(person, outcome)
+
+rules:
+  for any outcome o and person p:
+    no one confirms their own work: not may confirm(p, o) if finishes(p, o)
+
+must hold:
+  independent checks: for every outcome o: for every person p: for every person q: if (confirms(p, o) and finishes(q, o)) then p != q
+
+known for work
+
+things:
+  person: ana, ben
+  outcome: o1, o2
+stated:
+  confirms(ana, o1)
+  finishes(ana, o1)
+values:
+  finisher of(o1) = ana
+
+known for work
+
+things:
+  person: ana, ben
+  outcome: o1, o2
+stated:
+  finishes(ana, o1)
+  may confirm(ana, o1)
+(read back the same)
+
+theory family
+
+sorts: person
+constants:
+  person: a, b, c, d
+facts:
+  parent(person, person)
+  ancestor(person, person)
+  unrelated(person, person)
+
+rules:
+  for any person x, z, y:
+    a parent: ancestor(x, z) if parent(x, z)
+    a parent's ancestor: ancestor(x, z) if ancestor(x, y) and parent(y, z)
+    unrelated: unrelated(x, y) if not ancestor(x, y) and x != y
+
+known for family
+
+things:
+  person: a, b, c, d
+stated:
+  parent(a, b)
+  parent(b, c)
+  parent(c, a)
+(read back the same)
+
+theory lists
+
+sorts: person, people
+constants:
+  person: ana, ben
+  people: nil
+constructors:
+  cons(person, people): people
+facts:
+  append(people, people, people)
+
+rules:
+  for any people l, t, r and person h:
+    nothing before: append(nil, l, l)
+    one more before: append(cons(h, t), l, cons(h, r)) if append(t, l, r)
+
+ask for any people a, b: append(a, b, cons(ana, cons(ben, nil)))
+(read back the same)
+
+theory open to other readings
+
+sorts: person, `date`
+constants:
+  person: ana, x
+  `date`: `1`
+facts:
+  `search and rescue`(person)
+  met(person, person)
+
+rules:
+  for any person ana', p, p':
+    a variable named as a constant is: `search and rescue`(ana')
+    two of one name: met(p, p')
+
+must hold:
+  everyone, or ana?: for every person ana': met(ana', ana)
+(read back the same)
+
+A text read, and what it asks answered:
+
+valid for(ana, tokyo)
+FALSE
+  false: valid for(ana, tokyo) (not derivable)
+    not by rule "valid for a trip": there is no expires(ana, expiry)
+  resting on: every true "expires" is known; every true "valid for" is known
+search agrees
+
+valid for(t, tokyo)
+answer: t = ben
+end: searched everything
+
+misread.logic:
+line 10: the conditions of a rule are joined by "and". For "or", write a rule for each.
+line 11: anna is not a constant of the theory, nor a variable here. Is ana meant? Variables are declared: "for any person x:" above rules, or "for every person x:" in a formula.
+line 14: a comparison cannot be concluded or stated.
+line 15: write what is less on the left: a < b, or a <= b.
+line 16: q is not a constant of the theory, nor a variable here. Variables are declared: "for any person x:" above rules, or "for every person x:" in a formula.
+line 17: ana is declared in the theory: a variable of that name could not be told from it.
+line 19: trip r is not the name of a variable, which is one word. Between variables of two sorts stands "and".
+line 22: "and" and "or" side by side can be read two ways: put brackets round the part that belongs together.
+line 23: t is already a variable here: which of the two is meant could not be told.
+line 24: "if ... then" and "and" side by side can be read two ways: put brackets round the part that belongs together.
+line 25: travellers alone: write its sort and its name, as in "person p".
+line 26: a part that begins "for every" is put in brackets, to show where it ends.
+line 28: ana alone says nothing. A fact has brackets, with or without anything in them: ana().
+line 30: "rules" stands twice: which of them is meant?
+line 32: there is no theory travl above, or given. Is travel meant?
+
+misread_known.logic:
+line 11: after "from" comes where it is from, in quotes.
+line 12: what is known has no conditions; a rule is in the theory.
+line 13: what " opens is not closed on its line.
+line 15: "opn" is not a heading of what is known, which are: things, stated, values, open, open sorts.
+
+misnamed.logic:
+line 2: date is built in, and is not declared or listed. For a sort of your own of that name, write `date`.
+line 4: "(" is wanted where "and" stands. If that is part of a name, the name stands in backquotes: `like this`.
+line 5: 2nd in line begins as a number does: as a name, write `2nd in line`.
+line 6: ")" is wanted at the end.
+
+unsound.logic:
+line 10: rule "in order", condition 1: only whole numbers and dates are in order, and t is a traveller.
+line 11: rule "wrong sort", condition 1: d is a date, where "expires" takes a traveller (place 1).
+line 11: rule "wrong sort", condition 1: t is a traveller, where "expires" takes a date (place 2).
+line 12: rule "misspelt", condition 1: "expird" is not a declared predicate.
+line 14: constraint "no such day": 2027-02-30 is not a date.
+line 19: the stated fact expires(ben, 2029-03-01): ben is not listed as a traveller.
+
 == Faults ==
 fault: rule "dig", condition 1: "dig" is not a declared predicate.
 fault: rule "in order", condition 1: only whole numbers and dates are in order, and b is a bed.
@@ -1043,4 +1222,4 @@ fault: the value of north: "north" is a constructor: it builds a thing of its ow
 dug(b)
 fault: the formula: b is free: a formula here says what it is about.
 
-derivations confirmed by the checker: 335, with 26 steps taken on trust
+derivations confirmed by the checker: 337, with 26 steps taken on trust

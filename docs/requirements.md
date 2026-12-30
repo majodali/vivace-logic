@@ -139,9 +139,9 @@ An answer that needs a contradicted fact is a contradiction too (L15).
 ## 7. Not in the first increment
 
 A general theorem prover for full first-order logic, arithmetic solving,
-external solvers, rewrite rules as models, a written notation beyond what
-tests need, and performance. Comparison of values, which the passport case
-needs, enters as evaluated predicates over known values.
+external solvers, rewrite rules as models, and performance. Comparison of
+values, which the passport case needs, enters as evaluated predicates over
+known values.
 
 ## 8. As built: sort checking and evaluation (2026-12-20)
 
@@ -353,3 +353,45 @@ derivations (R10) is not built.
    positive part (a constraint: which part would be the conclusion is not
    chosen in silence), and one with several positive parts, which is what a
    rule with a "not" condition becomes.
+
+## 13. As built: the notation (2026-12-30)
+
+L17 to L19. `lib/notation.ml` reads and writes; `lib/words.ml` says how a name
+is written; `lib/show.ml` prints formulas and rules in the same form. A whole
+text is in [examples/passport.logic](../examples/passport.logic).
+
+- A text is parts, each with its headings at the margin and what they hold set
+  in beneath: `theory NAME` (`sorts`, `constants`, `constructors`,
+  `functions`, `facts`, `rules`, `must hold`), `known for THEORY` (`things`,
+  `stated`, `values`, `open`, `open sorts`), and `ask: FORMULA` or `ask for any
+  person x: FORMULA`, asked of what is above it.
+- Formulas: `not`, `and`, `or`, `if ... then ...`, `if and only if`, `for every
+  person p: ...`, `for some person p: ...`, `true`, `false`; `=`, `!=`, `<`,
+  `<=`. Values: `12`, `2027-04-20`, `"text"`.
+- Refused as having two readings: two joining words side by side with no
+  brackets, a variable named as a constant or as another variable in reach, a
+  heading that stands twice.
+- Each fault has its line. All that can be told apart are given at once; those
+  of the sort checker come when everything can be read.
+- R3 is tested over random theories, knowledge and questions, with names chosen
+  to be mistaken for something else, and over texts with a piece lost, doubled
+  or moved, which are refused with a reason or read, and never raise.
+
+**Chosen in building, open to correction.**
+
+1. The words of the headings, and `from "..."` for where a fact comes from.
+2. A name is one or more words. One with a joining word in it, or that would
+   be taken for something else, stands in backquotes: `` `search and rescue` ``.
+   The name of a rule or a constraint may have any words, up to its colon.
+3. A variable's name is one word, so that in `for every whole number n` it is
+   plain where the sort ends. Variables of two sorts are joined by "and":
+   `for any person x, y and date d:`.
+4. A predicate or function always has brackets, and a constant never.
+5. A line set in further than the one above it goes on with it. `#` begins a
+   comment. Comments are not kept when a text is written again.
+6. An "and" or "or" of one part is written as that part, and read back so.
+   Functions and constants are written grouped by kind and sort, so their
+   order of declaration is not kept. Neither changes any answer.
+7. Where a declaration in a theory cannot be read, its rules, and what is known
+   or asked of it, are not read: each use of a missing name would be a fault.
+8. Each rule and constraint is written on one line, however long.

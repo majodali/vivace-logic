@@ -1,0 +1,33 @@
+# Is a traveller's passport valid for a trip?
+
+theory travel
+
+sorts: traveller, trip
+constants:
+  traveller: ana, ben
+  trip: tokyo
+facts:
+  expires(traveller, date)
+  returns(trip, date)
+  valid for(traveller, trip)
+
+rules:
+  for any traveller t and trip r and date expiry, return:
+    valid for a trip: valid for(t, r) if expires(t, expiry)
+      and returns(r, return) and return < expiry
+
+must hold:
+  one expiry: for every traveller t: for every date d: for every date e:
+    if (expires(t, d) and expires(t, e)) then d = e
+
+known for travel
+
+things:
+  traveller: ana, ben
+  trip: tokyo
+stated:
+  expires(ben, 2029-03-01)  from "passport office"
+  returns(tokyo, 2027-04-20)
+
+ask: valid for(ana, tokyo)
+ask for any traveller t: valid for(t, tokyo)

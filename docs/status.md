@@ -60,6 +60,9 @@ The rulings are in [decisions.md](decisions.md). In short:
 | L14 | Recursion may be removed by meta-rules, each built when a case needs it |
 | L15 | An answer that cannot be reached without a contradicted fact is a contradiction |
 | L16 | Property tests use a small generator of our own, not a library |
+| L17 | The notation is names with arguments, joined by words; sentences may be added |
+| L18 | Variables are declared above the rules that use them; an unknown name is refused |
+| L19 | What is known is written apart from the theory |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;
@@ -81,11 +84,14 @@ that further work will validate them.
 | `lib/search.ml` | Search (R7 to R9): answers to a query one at a time, by resolution over stated facts and rules, under a strategy; tables with `remember`; `Search.verdict`; why a "no" is one, worked out after |
 | `lib/confirm.ml` | The checker of derivations (R10), sharing no code with search or evaluation |
 | `lib/transform.ml` | Transformations (R12 to R14), each stating what it preserves: simplification, negation normal form, prenex form, Skolemization, clause form, recognizing rules |
+| `lib/words.ml` | How a name is written, so that it is read back as that name |
 | `lib/show.ml` | Printing formulas, derivations, verdicts and answers for people |
+| `lib/notation.ml` | The written notation (L17 to L19): theories, what is known and questions, read and written; requirements §13 |
 | `test/cases.ml` | The six acceptance cases of requirements §5, a broken theory, and cases found in review |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
 | `test/generate.ml` | Random cases, and making a failing one smaller (L16) |
-| `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; unification |
+| `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; unification; the notation is read back the same |
+| `examples/passport.logic`, `test/texts/` | A theory as text, with what is known and two questions; texts with faults |
 
 Questions are answered by search (`Search.verdict`, `Search.solve`), working
 back from the goal (L13). `Model.build` only checks; `Model.evaluate` derives
@@ -138,14 +144,13 @@ the checker of derivations (R10), a summary view, and the basic
 transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
-1. **A written notation** (R3), with the round-trip property test. The
-   options are in [notation.md](notation.md), with three questions waiting
-   for the maintainer.
-2. **Meta-rules** (L14), the first when a case needs it.
-3. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
+1. **Meta-rules** (L14), the first when a case needs it.
+2. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
    realistic interpretation, as acceptance cases.
-4. **Search order.** Read a goal with few answers before one with many, so that
+3. **Search order.** Read a goal with few answers before one with many, so that
    an empty one ends a branch at once.
+4. **Sentences** for predicates in the notation (L17), when Vivace's cases are
+   stated here.
 5. Later: a general prover for full first-order formulas, arithmetic,
    external solvers, rewrite rules as models (waits on
    `vivace-transformations`, L5).
@@ -155,9 +160,11 @@ and what was chosen; all of it is open to correction.
 - A bound is not carried from one variable to another through `d = e`, nor
   worked out from comparisons (`d` between two numbers): both are unknown to
   evaluation. Search settles some of the first.
-- A printed text can have two readings where a variable has the name of a
-  constant, or two free variables have one name. Mended with the notation
-  ([notation.md](notation.md) §4).
+- Each quantifier inside another multiplies the work of evaluation. Five or more
+  over dates, which prenex form readily makes, can take minutes; there is no
+  limit on it, as there is on search.
+- There is no command to run a `.logic` file: `Notation.read` is called from
+  OCaml, as `test/run.ml` does.
 - Numbers are whole numbers only; text is not ordered.
 - Each list sort is declared separately; there are no parametric sorts.
 - A constraint is only checked; nothing is derived from it.

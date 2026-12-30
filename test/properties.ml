@@ -129,6 +129,14 @@ let confirmed case m =
       said e <> Unknown)
     case
 
+(** How many quantifiers stand one in another, at most. *)
+let rec nested = function
+  | Atom _ -> 0
+  | Not g -> nested g
+  | And gs | Or gs -> List.fold_left (fun n g -> max n (nested g)) 0 gs
+  | Implies (a, b) | Iff (a, b) -> max (nested a) (nested b)
+  | Forall (_, g) | Exists (_, g) -> 1 + nested g
+
 (** What a transformation may do to a verdict. *)
 type keeping =
   | Every_verdict
@@ -143,6 +151,10 @@ let keeps_meaning keeping (t : (formula, formula) Transform.t) case m =
   count
     (fun f ->
       let f' = t.apply f in
+      (* Each quantifier in another multiplies the work, and prenex form puts
+         them all in one another: more than four can take minutes. *)
+      nested f' <= 4
+      &&
       let v = evaluate m f and v' = evaluate m f' in
       let kept =
         match keeping with
@@ -295,13 +307,6 @@ let dates_as_gone_through case m =
           [ (3, 1); (1, 1); (6, 1); (9, 1) ])
       [ 2020; 2024; 2026; 2027; 2028; 2029; 2031 ]
   in
-  let rec nested = function
-    | Atom _ -> 0
-    | Not g -> nested g
-    | And gs | Or gs -> List.fold_left (fun n g -> max n (nested g)) 0 gs
-    | Implies (a, b) | Iff (a, b) -> max (nested a) (nested b)
-    | Forall (_, g) | Exists (_, g) -> 1 + nested g
-  in
   let rec holds = function
     | Atom _ as f -> said (evaluate m f) = True
     | Not g -> not (holds g)
@@ -417,6 +422,271 @@ let unification r =
   | Error _, Error _ -> ()
   | _ -> fails "%s with %s: one way round only" (Show.term a) (Show.term other)
 
+(** {1 The notation}
+
+    What is written and read back is the same (R3), whatever things are called;
+    and a text with something wrong in it is refused or read, never more. *)
+
+(** Names that could be taken for something else. *)
+let awkward =
+  [
+    "may confirm";
+    "search and rescue";
+    "not";
+    "if";
+    "for every";
+    "waiting for";
+    "every";
+    "true";
+    "date";
+    "whole number";
+    "person first";
+    "2nd";
+    "-5";
+    "2027-04-20";
+    "a";
+    "a'";
+    "Ana's";
+    "x = y";
+    "a:b";
+    "say \"so\"";
+    "back`quote";
+    "back\\slash";
+    " spaced  out ";
+    "caf\xc3\xa9";
+    "two\nlines";
+    "#1";
+    "p(x)";
+    "from";
+    "ask";
+    "theory";
+    "for any x";
+    "or else";
+    "then";
+    "false alarm";
+    "_";
+    "";
+  ]
+
+(** The case with everything in it called something else: things of one kind by
+    names that differ, variables by any. *)
+let renamed r case =
+  let names used =
+    let table = Hashtbl.create 8 in
+    fun n ->
+      match Hashtbl.find_opt table n with
+      | Some n' -> n'
+      | None ->
+          let n' = if one_in r 3 then n else pick r awkward in
+          (* The sort checker has nothing to say of an empty name. *)
+          let n' = if n' = "" then "x" else n' in
+          let rec unused n' =
+            if List.mem n' !used then unused (n' ^ pick r [ "'"; " b"; "2" ])
+            else n'
+          in
+          let n' = unused n' in
+          used := n' :: !used;
+          Hashtbl.replace table n n';
+          n'
+  in
+  let a_sort = names (ref []) in
+  let func = names (ref []) in
+  let a_pred = names (ref []) in
+  let a_rule = names (ref []) in
+  let sort = function Named s -> Named (a_sort s) | s -> s in
+  let called = Hashtbl.create 8 in
+  let var (v : var) =
+    let name =
+      match Hashtbl.find_opt called v.id with
+      | Some n -> n
+      | None ->
+          let n =
+            if one_in r 3 then func (pick r case.signature.funcs).fname
+            else pick r ("x" :: "x" :: awkward)
+          in
+          Hashtbl.replace called v.id n;
+          n
+    in
+    { v with name; sort = sort v.sort }
+  in
+  let rec term = function
+    | Var v -> Var (var v)
+    | Bound i -> Bound i
+    | Apply (f, ts) -> Apply (func f, List.map term ts)
+    | Literal v -> Literal v
+  in
+  let fact (f : fact) = { pred = a_pred f.pred; args = List.map term f.args } in
+  let atom = function
+    | Holds f -> Holds (fact f)
+    | Equal (a, b) ->
+        let a = term a in
+        Equal (a, term b)
+    | Less (a, b) ->
+        let a = term a in
+        Less (a, term b)
+    | At_most (a, b) ->
+        let a = term a in
+        At_most (a, term b)
+  in
+  let binder (b : binder) =
+    { hint = pick r (b.hint :: awkward); ranges_over = sort b.ranges_over }
+  in
+  let rec formula = function
+    | Atom a -> Atom (atom a)
+    | Not f -> Not (formula f)
+    | And fs -> And (List.map formula fs)
+    | Or fs -> Or (List.map formula fs)
+    | Implies (a, b) ->
+        let a = formula a in
+        Implies (a, formula b)
+    | Iff (a, b) ->
+        let a = formula a in
+        Iff (a, formula b)
+    | Forall (b, f) ->
+        let b = binder b in
+        Forall (b, formula f)
+    | Exists (b, f) ->
+        let b = binder b in
+        Exists (b, formula f)
+  in
+  {
+    case with
+    signature =
+      {
+        sorts = List.map a_sort case.signature.sorts;
+        funcs =
+          List.map
+            (fun f ->
+              {
+                f with
+                fname = func f.fname;
+                takes = List.map sort f.takes;
+                gives = sort f.gives;
+              })
+            case.signature.funcs;
+        preds =
+          List.map
+            (fun p -> { pname = a_pred p.pname; over = List.map sort p.over })
+            case.signature.preds;
+      };
+    things = List.map (fun (s, xs) -> (a_sort s, List.map term xs)) case.things;
+    rules =
+      List.map
+        (fun (x : rule) ->
+          {
+            rule_name = a_rule x.rule_name;
+            conclude = { x.conclude with about = fact x.conclude.about };
+            given =
+              List.map
+                (fun (k : condition) -> { k with atom = atom k.atom })
+                x.given;
+          })
+        case.rules;
+    facts = List.map fact case.facts;
+    opens = List.map a_pred case.opens;
+    asks = List.map formula case.asks;
+  }
+
+let parts_of case =
+  let constraints =
+    List.filteri (fun i _ -> i < 4) (List.rev case.asks)
+    |> List.mapi (fun i f ->
+        {
+          constraint_name = List.nth [ "one"; "two words"; "3"; "a:b" ] i;
+          must_hold = f;
+        })
+  in
+  let known = known case in
+  let known =
+    {
+      known with
+      facts =
+        List.mapi
+          (fun i (s : Interpretation.stated) ->
+            {
+              s with
+              source =
+                (if i mod 3 = 0 then Some (List.nth awkward (i mod 30))
+                 else None);
+            })
+          known.facts;
+    }
+  in
+  (* What a rule's conditions ask, with its variables to be found. *)
+  let queries =
+    List.map
+      (fun (r : rule) ->
+        let f =
+          And
+            (List.map
+               (fun (k : condition) ->
+                 if k.wanted then Atom k.atom else Not (Atom k.atom))
+               r.given)
+        in
+        Notation.Ask { find = free_vars f; such_that = f })
+      case.rules
+  in
+  Notation.Theory
+    { name = "for any: 1"; theory = { (theory case) with constraints } }
+  :: Known { of_theory = "for any: 1"; known }
+  :: List.map (fun f -> Notation.Ask { find = []; such_that = f }) case.asks
+  @ queries
+
+let read_back parts text =
+  match Notation.read text with
+  | Error fs ->
+      fails "%s\nis refused:\n%s" text
+        (String.concat "\n" (List.map Notation.show_fault fs))
+  | Ok back ->
+      if not (List.equal Notation.same parts back) then
+        fails "%s\nis read back as another:\n%s" text (Notation.write back)
+
+(** The text with something in it lost, doubled, or put elsewhere. *)
+let mangled r text =
+  let n = String.length text in
+  let i = below r n in
+  let k = min (n - i) (1 + below r 6) in
+  let piece = String.sub text i k in
+  let before = String.sub text 0 i in
+  let after = String.sub text (i + k) (n - i - k) in
+  match below r 4 with
+  | 0 -> before ^ after
+  | 1 -> before ^ piece ^ piece ^ after
+  | 2 ->
+      before
+      ^ pick r [ "("; ")"; ":"; "\n"; "`"; "\""; " not "; "-"; "," ]
+      ^ after
+  | _ ->
+      let rest = before ^ after in
+      let j = below r (String.length rest) in
+      String.sub rest 0 j ^ piece ^ String.sub rest j (String.length rest - j)
+
+(** How many mangled texts were still read. *)
+let notation r =
+  let case = if one_in r 3 then about_dates r else about_people r in
+  let case = if one_in r 4 then case else renamed r case in
+  let parts = parts_of case in
+  match
+    Check.theory
+      (match parts with Theory t :: _ -> t.theory | _ -> assert false)
+  with
+  | _ :: _ as fs -> fails "%s" (String.concat "; " (List.map Check.show fs))
+  | [] ->
+      let text = Notation.write parts in
+      read_back parts text;
+      let still = ref 0 in
+      for _ = 1 to 10 do
+        let text = mangled r text in
+        match Notation.read text with
+        | exception e -> fails "%s\nraises %s" text (Printexc.to_string e)
+        | Error [] -> fails "%s\nis refused with no reason" text
+        | Error _ -> ()
+        | Ok parts ->
+            incr still;
+            read_back parts (Notation.write parts)
+      done;
+      !still
+
 (** {1 Trying them} *)
 
 (** How a property fails of a case, if it does. An exception is a failure too.
@@ -499,4 +769,16 @@ let () =
        numbers
    with
   | () -> Printf.printf "\nunification: %d pairs\n" (List.length numbers));
+  let still = ref 0 in
+  List.iter
+    (fun n ->
+      try still := !still + notation (chance 3 n) with
+      | Fails says -> report "the notation" n says
+      | e -> report "the notation" n (Printexc.to_string e))
+    numbers;
+  Printf.printf
+    "\nnotation: %d texts read back; of %d mangled ones, %d still read\n"
+    (List.length numbers)
+    (10 * List.length numbers)
+    !still;
   if !failed then exit 1

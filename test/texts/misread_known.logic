@@ -1,0 +1,15 @@
+theory t
+sorts: person
+constants:
+  person: a, b
+facts:
+  p(person)
+rules:
+  r: p(a)
+known for t
+stated:
+  p(a) from register
+  p(b) if p(a)
+  p(a) from "x
+  p(b)
+opn: p

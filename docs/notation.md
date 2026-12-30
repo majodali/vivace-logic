@@ -1,7 +1,8 @@
 # A written notation: options
 
-> Status: proposed, 2026-12-30. Nothing here is ruled or built. The
-> questions are in §6; rulings will go in [decisions.md](decisions.md).
+> Status: ruled as recommended, 2026-12-30 (L17 to L19 in
+> [decisions.md](decisions.md)), and built. This is the proposal as put; the
+> notation as built is in [requirements.md](requirements.md) §13.
 
 ## 1. What it is for
 

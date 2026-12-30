@@ -204,3 +204,25 @@ let equal a b =
     | Exists (b, f) -> Exists ({ b with hint = "" }, bare f)
   in
   bare a = bare b
+
+(** The same rule under the same name, whatever its variables are called. *)
+let equal_rule a b =
+  let bare r =
+    let terms =
+      r.conclude.about.args
+      @ List.concat_map (fun (c : condition) -> terms_of (Atom c.atom)) r.given
+    in
+    let s =
+      List.mapi
+        (fun i (v : var) -> (v, Var { name = ""; id = -i; sort = v.sort }))
+        (List.fold_left term_vars [] terms)
+    in
+    ( r.rule_name,
+      r.conclude.positive,
+      r.conclude.about.pred,
+      List.map (substitute_term s) r.conclude.about.args,
+      List.map
+        (fun (c : condition) -> (c.wanted, substitute s (Atom c.atom)))
+        r.given )
+  in
+  bare a = bare b

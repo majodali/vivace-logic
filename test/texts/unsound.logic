@@ -1,0 +1,19 @@
+theory travel
+sorts: traveller, trip
+constants:
+  traveller: ana, ben
+facts:
+  expires(traveller, date)
+  valid(traveller)
+rules:
+  for any traveller t and date d:
+    in order: valid(t) if t < ana
+    wrong sort: valid(t) if expires(d, t)
+    misspelt: valid(t) if expird(t, d)
+must hold:
+  no such day: expires(ana, 2027-02-30)
+known for travel
+things:
+  traveller: ana
+stated:
+  expires(ben, 2029-03-01)

@@ -667,6 +667,91 @@ let () =
       ways = Some [];
     };
 
+  section "The notation (L17 to L19)";
+  let read text =
+    match Notation.read text with
+    | Ok parts -> parts
+    | Error fs ->
+        List.iter (fun f -> print_endline (Notation.show_fault f)) fs;
+        []
+  in
+  let file name = In_channel.with_open_text name In_channel.input_all in
+  let written name theory known asks =
+    let parts =
+      Notation.Theory { name; theory }
+      :: List.map
+           (fun known -> Notation.Known { of_theory = name; known })
+           known
+      @ List.map (fun q -> Notation.Ask q) asks
+    in
+    let text = Notation.write parts in
+    Printf.printf "\n%s%s" text
+      (if List.equal Notation.same parts (read text) then
+         "(read back the same)\n"
+       else "(NOT read back the same)\n")
+  in
+  written "beds" garden [ garden_known ] [];
+  written "work" work [ own_work; allowed_anyway ] [];
+  written "family" family [ family_known ] [];
+  written "lists" lists [] [ splits ];
+  written "open to other readings"
+    {
+      signature =
+        {
+          sorts = [ "person"; "date" ];
+          funcs = [ const "ana" "person"; const "x" "person"; const "1" "date" ];
+          preds =
+            [
+              pred "search and rescue" [ person ]; pred "met" [ person; person ];
+            ];
+        };
+      rules =
+        (let v n = Var (fresh n person) in
+         [
+           rule "a variable named as a constant is" "search and rescue"
+             [ v "ana" ]
+             [];
+           rule "two of one name" "met" [ v "p"; v "p" ] [];
+         ]);
+      constraints =
+        [
+          {
+            constraint_name = "everyone, or ana?";
+            must_hold =
+              forall "ana" person (fun x -> holds "met" [ x; c "ana" ]);
+          };
+        ];
+    }
+    [] [];
+
+  print_endline "\nA text read, and what it asks answered:";
+  let _ =
+    List.fold_left
+      (fun (theory, model) (part : Notation.part) ->
+        match (part, theory, model) with
+        | Theory { theory; _ }, _, _ -> (Some theory, None)
+        | Known { known; _ }, Some t, _ -> (theory, Some (build t known))
+        | Ask { find = []; such_that }, _, Some m ->
+            ask m such_that;
+            (theory, model)
+        | Ask q, _, Some m ->
+            Printf.printf "\n%s\n" (Show.formula q.such_that);
+            (match Search.solve m q with
+            | Ok next -> print_endline (Show.answers next)
+            | Error fs -> faults fs);
+            (theory, model)
+        | _ -> (theory, model))
+      (None, None)
+      (read (file "../examples/passport.logic"))
+  in
+  List.iter
+    (fun name ->
+      Printf.printf "\n%s:\n" name;
+      ignore (read (file ("texts/" ^ name))))
+    [
+      "misread.logic"; "misread_known.logic"; "misnamed.logic"; "unsound.logic";
+    ];
+
   section "Faults";
   (match Model.build broken broken_known with
   | Ok _ -> print_endline "no faults"
