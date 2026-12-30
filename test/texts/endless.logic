@@ -1,0 +1,16 @@
+theory numbers
+sorts: num
+constants:
+  num: zero
+constructors:
+  next(num): num
+facts:
+  num(num)
+  odd(num)
+rules:
+  zero: num(zero)
+  not odd: not odd(zero)
+  for any num n:
+    next: num(next(n)) if num(n)
+ask for any num n: num(n)
+ask: num(next(zero))

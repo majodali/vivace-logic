@@ -1,0 +1,10 @@
+known for family
+things:
+  person: a, b, c, d
+stated:
+  parent(a, b)
+  parent(b, c)
+  parent(c, a)
+  not parent(b, c)
+ask: ancestor(d, a)
+ask for any person x: ancestor(x, c)

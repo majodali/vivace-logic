@@ -1,0 +1,10 @@
+theory liar
+sorts: person
+constants:
+  person: a
+facts:
+  contrary(person)
+rules:
+  for any person x:
+    contrary: contrary(x) if not contrary(x)
+ask: contrary(a)

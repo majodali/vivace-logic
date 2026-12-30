@@ -1,0 +1,13 @@
+theory family
+sorts: person
+constants:
+  person: a, b, c, d
+facts:
+  parent(person, person)
+  ancestor(person, person)
+rules:
+  for any person x, y, z:
+    a parent: ancestor(x, z) if parent(x, z)
+    a parent's ancestor: ancestor(x, z) if ancestor(x, y) and parent(y, z)
+must hold:
+  no one is their own ancestor: for every person p: not ancestor(p, p)

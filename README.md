@@ -21,3 +21,13 @@ opam install . --deps-only --with-test
 dune build
 dune test
 ```
+
+## Try it
+
+```bash
+dune exec vivace-logic -- examples/passport.logic
+```
+
+Checks what must hold and answers what is asked. `--why` shows why for every
+answer; `--help` lists the rest. The notation is described in
+[docs/requirements.md](docs/requirements.md) §13.

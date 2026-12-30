@@ -4,3 +4,9 @@
   (glob_files texts/*.logic)
   ../examples/passport.logic)
  (libraries vivace_logic))
+
+(cram
+ (deps
+  %{bin:vivace-logic}
+  (glob_files texts/*.logic)
+  ../examples/passport.logic))

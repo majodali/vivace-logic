@@ -11,6 +11,7 @@ eval $(opam env --switch=5.3.0)   # if dune is not on the PATH
 dune build
 dune test                         # the acceptance cases, output pinned, and a few random ones
 dune exec test/properties.exe -- --seed 7 --count 1500   # many random ones, about a minute
+dune exec vivace-logic -- examples/passport.logic        # run a text; --why, --help
 dune fmt                          # format; run before committing
 dune promote                      # accept a changed output, after reading the diff
 ```

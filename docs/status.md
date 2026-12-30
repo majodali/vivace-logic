@@ -87,10 +87,12 @@ that further work will validate them.
 | `lib/words.ml` | How a name is written, so that it is read back as that name |
 | `lib/show.ml` | Printing formulas, derivations, verdicts and answers for people |
 | `lib/notation.ml` | The written notation (L17 to L19): theories, what is known and questions, read and written; requirements §13 |
+| `bin/main.ml` | The command `vivace-logic FILE...`: checks what must hold and answers what is asked; requirements §14 |
 | `test/cases.ml` | The six acceptance cases of requirements §5, a broken theory, and cases found in review |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
 | `test/generate.ml` | Random cases, and making a failing one smaller (L16) |
 | `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; unification; the notation is read back the same |
+| `test/command.t` | The command, run; its output is pinned |
 | `examples/passport.logic`, `test/texts/` | A theory as text, with what is known and two questions; texts with faults |
 
 Questions are answered by search (`Search.verdict`, `Search.solve`), working
@@ -163,8 +165,10 @@ and what was chosen; all of it is open to correction.
 - Each quantifier inside another multiplies the work of evaluation. Five or more
   over dates, which prenex form readily makes, can take minutes; there is no
   limit on it, as there is on search.
-- There is no command to run a `.logic` file: `Notation.read` is called from
-  OCaml, as `test/run.ml` does.
+- The command lists facts that are both true and false only among the first 200
+  worked out, where a rule concludes something of a thing it builds: rules like
+  that can go on for ever. It says so.
+
 - Numbers are whole numbers only; text is not ordered.
 - Each list sort is declared separately; there are no parametric sorts.
 - A constraint is only checked; nothing is derived from it.

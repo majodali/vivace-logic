@@ -395,3 +395,27 @@ text is in [examples/passport.logic](../examples/passport.logic).
 7. Where a declaration in a theory cannot be read, its rules, and what is known
    or asked of it, are not read: each use of a missing name would be a fault.
 8. Each rule and constraint is written on one line, however long.
+
+## 14. As built: the command (2026-12-30)
+
+`vivace-logic FILE...` (`bin/main.ml`) runs texts in the notation of §13.
+
+- All files are read first. A file may speak of theories in the files before
+  it, so that a theory and what is known can be kept apart (L19).
+- For each `known for`: every `must hold` is checked, then facts that are both
+  true and false are listed, then each `ask` is answered. Questions beneath a
+  theory with nothing known of it are asked of the theory alone.
+- Every answer shown goes through the checker (R10). A refusal is shown as a
+  fault of the tool.
+
+**Chosen in building, open to correction.**
+
+1. Why is shown for a question that is asked yes or no, and for what must hold
+   and does not, or is not known. For the rest, with `--why`.
+2. A question is settled by search. Where search leaves it unknown, evaluation
+   is tried, and its reasons are the ones shown.
+3. At most 20 answers (`--most`) and 50,000 steps (`--steps`) for a question;
+   where either stops it, the output says that there may be more.
+4. It ends with 0; with 1 where something that must hold does not, or a fact is
+   both true and false; with 2 where a file cannot be read or used. What must
+   hold and is not known does not count as failing.
