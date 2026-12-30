@@ -120,3 +120,12 @@ within the limits, the answer is unknown and says so. Known elsewhere as
 four-valued logic: true, false, both, unknown. Chosen over saying nothing,
 and over a plain answer with a note, which is easily acted on unread (status
 §4.4 and §4.5).
+
+## L16. Property tests use a small generator of our own (2026-12-30)
+
+Random theories, facts and formulas are made by `test/generate.ml`, which also
+makes a failing case smaller by leaving out rules, conditions, facts and parts
+of formulas while it still fails. The project keeps to OCaml and dune. Chosen
+over QCheck, a well-known library that would have been the first dependency:
+its generators would still have had to be written for rule sets, and how to
+make one smaller too.

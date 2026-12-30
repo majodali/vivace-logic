@@ -1,0 +1,502 @@
+(** Properties that hold of every theory, tried on random ones (L16).
+
+    [dune test] tries a few hundred cases, always the same ones. After a change
+    to evaluation or search, try many more, from other seeds:
+
+    {v dune exec test/properties.exe -- --seed 7 --count 5000 v}
+
+    A case that fails is made smaller before it is shown, with its seed and
+    number: [--seed 7 --only 123] tries it again. *)
+
+open Vivace_logic
+open Logic
+open Generate
+module O = Outcome
+
+exception Fails of string
+
+let fails fmt = Printf.ksprintf (fun s -> raise (Fails s)) fmt
+
+(** {1 What a verdict says} *)
+
+type said = True | False | Contradiction | Unknown
+
+let said = function
+  | O.True _ -> True
+  | False _ -> False
+  | Contradiction _ -> Contradiction
+  | Unknown _ -> Unknown
+
+let settled v = match said v with True | False -> true | _ -> false
+
+(** Whether two verdicts can both be right. *)
+let agree a b = said a = said b || said a = Unknown || said b = Unknown
+
+(** Whether two of true and false are opposite. *)
+let opposite a b = settled a && settled b && said a <> said b
+
+let rests_on = function O.True a | False a -> a.rests_on | _ -> []
+
+(** Whether something in a verdict says "not derivable" and no more. *)
+let unexplained v =
+  let rec derivation (d : O.derivation) =
+    match d.because with
+    | Not_derivable -> true
+    | Stated _ | Computed -> false
+    | By_rule { conditions = ds; _ } | From_parts ds ->
+        List.exists derivation ds
+    | Instance (_, d) -> derivation d
+    | Every_instance xs -> List.exists (fun (_, d) -> derivation d) xs
+    | Ruled_out a -> absence a
+  and absence (a : O.absence) =
+    List.exists (fun (_, f) -> failure f) (Option.value ~default:[] a.ways)
+  and failure = function
+    | O.Already -> false
+    | Fails (_, d) -> derivation d
+    | Matching (_, a, fs) -> absence a || List.exists failure fs
+    | Each_of (_, xs) -> List.exists (fun (_, f) -> failure f) xs
+  in
+  match v with
+  | O.True a | False a -> derivation a.derivation
+  | Contradiction (a, b) -> derivation a.derivation || derivation b.derivation
+  | Unknown _ -> false
+
+(** {1 Asking} *)
+
+let ok = function
+  | Ok x -> x
+  | Error faults -> fails "%s" (String.concat "; " (List.map Check.show faults))
+
+let evaluate m f = ok (Model.evaluate m f)
+let within steps = { Strategy.no_limits with steps = Some steps }
+let in_rounds = { Strategy.default with limits = within 5_000 }
+let tables_first = { in_rounds with order = Depth_first }
+let search ?(strategy = in_rounds) m f = ok (Search.verdict ~strategy m f)
+
+let differ f (one, a) (other, b) =
+  fails "%s\n%s: %s\n%s: %s" (Show.formula f) one (Show.verdict a) other
+    (Show.verdict b)
+
+(** {1 The properties}
+
+    Each is given a case and its model, and gives how many times it was put to
+    the test: one that hardly ever is says little. *)
+
+type property = { name : string; holds_of : case -> Model.t -> int }
+
+let count test case = List.length (List.filter test case.asks)
+
+let search_agrees case m =
+  count
+    (fun f ->
+      let e = evaluate m f and s = search m f in
+      if not (agree e s) then differ f ("evaluation", e) ("search", s);
+      said e <> Unknown && said s <> Unknown)
+    case
+
+let strategies_agree case m =
+  count
+    (fun f ->
+      let a = search m f and b = search ~strategy:tables_first m f in
+      if not (agree a b) then differ f ("in rounds", a) ("tables first", b);
+      said a <> Unknown && said b <> Unknown)
+    case
+
+(** The checker takes a step on trust only where nothing explains it, or where a
+    "for every" goes through things that are not listed. *)
+let confirmed case m =
+  let listed =
+    List.for_all
+      (fun p ->
+        List.for_all (function Named _ -> true | Value _ -> false) p.over)
+      case.signature.preds
+  in
+  let check f who v =
+    match Confirm.verdict m.Model.theory m.Model.known v with
+    | Error e ->
+        fails "%s\n%s: %s\nthe checker refuses it, at %s: %s" (Show.formula f)
+          who (Show.verdict v) (Show.formula e.at) e.says
+    | Ok (_ :: _) when listed && not (unexplained v) ->
+        fails "%s\n%s: %s\nit is explained, and yet taken on trust"
+          (Show.formula f) who (Show.verdict v)
+    | Ok _ -> ()
+  in
+  count
+    (fun f ->
+      let e = evaluate m f in
+      check f "evaluation" e;
+      check f "search" (search m f);
+      said e <> Unknown)
+    case
+
+(** What a transformation may do to a verdict. *)
+type keeping =
+  | Every_verdict
+  | True_and_false
+      (** a contradiction may become unknown, or the other way round: with parts
+          moved, another one stands in the way *)
+  | Never_opposite
+      (** anything may become unknown, as when a quantifier over dates is taken
+          away from what limits it *)
+
+let keeps_meaning keeping (t : (formula, formula) Transform.t) case m =
+  count
+    (fun f ->
+      let f' = t.apply f in
+      let v = evaluate m f and v' = evaluate m f' in
+      let kept =
+        match keeping with
+        | Every_verdict -> said v = said v'
+        | True_and_false -> said v = said v' || not (settled v || settled v')
+        | Never_opposite -> not (opposite v v')
+      in
+      if not kept then differ f ("as it is", v) (Show.formula f', v');
+      f <> f' && said v <> Unknown)
+    case
+
+(** What is settled while a predicate is open stays so, however it turns out. *)
+let open_is_not_guessed case m =
+  if case.opens = [] then 0
+  else
+    match
+      Model.build (theory case) (known ~opens:false ~more:case.filling case)
+    with
+    | Error _ -> 0
+    | Ok m' ->
+        count
+          (fun f ->
+            let v = evaluate m f in
+            let v' = evaluate m' f in
+            if opposite v v' then differ f ("open", v) ("filled in", v');
+            settled v)
+          case
+
+(** Facts of a predicate that an answer does not rest on do not change it. *)
+let rests_on_all_it_needs case m =
+  match case.more with
+  | [] -> 0
+  | { pred; _ } :: _ -> (
+      match Model.build (theory case) (known ~more:case.more case) with
+      | Error _ -> 0
+      | Ok m' ->
+          let same f who ask =
+            let v = ask m f in
+            if (not (settled v)) || List.mem (O.Complete_pred pred) (rests_on v)
+            then false
+            else
+              let v' = ask m' f in
+              if opposite v v' then
+                differ f (who, v) ("with the facts added", v');
+              true
+          in
+          count
+            (fun f ->
+              let e = same f "evaluation" evaluate in
+              let s = same f "search" (fun m f -> search m f) in
+              e || s)
+            case)
+
+(** Every instance of the rules over what is listed. *)
+let instances case =
+  List.concat_map
+    (fun (r : rule) ->
+      let rec go s = function
+        | [] -> [ s ]
+        | (v : var) :: rest ->
+            let things =
+              match v.sort with
+              | Named n -> List.assoc n case.things
+              | Value _ -> []
+            in
+            List.concat_map (fun x -> go ((v, x) :: s) rest) things
+      in
+      List.mapi
+        (fun i s ->
+          let fact (f : fact) =
+            { f with args = List.map (substitute_term s) f.args }
+          in
+          let atom = function
+            | Holds f -> Holds (fact f)
+            | Equal (a, b) -> Equal (substitute_term s a, substitute_term s b)
+            | Less (a, b) -> Less (substitute_term s a, substitute_term s b)
+            | At_most (a, b) ->
+                At_most (substitute_term s a, substitute_term s b)
+          in
+          {
+            rule_name = Printf.sprintf "%s, %d" r.rule_name i;
+            conclude = { r.conclude with about = fact r.conclude.about };
+            given =
+              List.map
+                (fun (k : condition) -> { k with atom = atom k.atom })
+                r.given;
+          })
+        (go [] (Model.rule_vars r)))
+    case.rules
+
+(** What is true or false in spite of a contradiction stays so whichever way the
+    contradiction is settled (L15). *)
+let contradictions_contained case m =
+  let disputed =
+    List.filter_map
+      (fun ((yes : O.answer), _) ->
+        match yes.derivation.claim with Atom (Holds f) -> Some f | _ -> None)
+      (Model.contradictions m)
+  in
+  if disputed = [] then 0
+  else
+    let settle_as =
+      List.mapi
+        (fun i f -> (f, List.nth case.choices (i mod List.length case.choices)))
+        disputed
+    in
+    let chosen f = List.assoc_opt f settle_as in
+    let rules =
+      List.filter
+        (fun (r : rule) ->
+          match chosen r.conclude.about with
+          | Some way -> r.conclude.positive = way
+          | None -> true)
+        (instances case)
+    in
+    let facts = List.filter (fun f -> chosen f <> Some false) case.facts in
+    let case' = { case with rules; facts } in
+    let known = known case' in
+    let settled_facts =
+      List.map
+        (fun ((f : fact), positive) -> Cases.stated ~positive f.pred f.args)
+        settle_as
+    in
+    match
+      Model.build (theory case')
+        { known with facts = known.facts @ settled_facts }
+    with
+    | Error _ -> 0
+    | Ok m' when Model.contradictions m' <> [] -> 0
+    | Ok m' ->
+        count
+          (fun f ->
+            let v = evaluate m f in
+            if settled v then (
+              let v' = evaluate m' f in
+              if said v <> said v' then
+                differ f ("with the contradiction", v) ("with it settled", v');
+              true)
+            else false)
+          case
+
+(** "For every" over dates gives what going through enough of them does: those
+    mentioned, and some before, between and after. *)
+let dates_as_gone_through case m =
+  let sample =
+    List.concat_map
+      (fun year ->
+        List.map
+          (fun (month, day) -> Cases.date year month day)
+          [ (3, 1); (1, 1); (6, 1); (9, 1) ])
+      [ 2020; 2024; 2026; 2027; 2028; 2029; 2031 ]
+  in
+  let rec nested = function
+    | Atom _ -> 0
+    | Not g -> nested g
+    | And gs | Or gs -> List.fold_left (fun n g -> max n (nested g)) 0 gs
+    | Implies (a, b) | Iff (a, b) -> max (nested a) (nested b)
+    | Forall (_, g) | Exists (_, g) -> 1 + nested g
+  in
+  let rec holds = function
+    | Atom _ as f -> said (evaluate m f) = True
+    | Not g -> not (holds g)
+    | And gs -> List.for_all holds gs
+    | Or gs -> List.exists holds gs
+    | Implies (a, b) -> (not (holds a)) || holds b
+    | Iff (a, b) -> holds a = holds b
+    | Forall (_, g) -> List.for_all (fun x -> holds (instantiate x g)) sample
+    | Exists (_, g) -> List.exists (fun x -> holds (instantiate x g)) sample
+  in
+  if case.opens <> [] then 0
+  else
+    count
+      (fun f ->
+        let v = evaluate m f in
+        if settled v && nested f <= 2 then (
+          if holds f <> (said v = True) then
+            fails "%s\nevaluation: %s\ngone through: %b" (Show.formula f)
+              (Show.verdict v) (holds f);
+          true)
+        else false)
+      case
+
+let keeps keeping (t : (formula, formula) Transform.t) =
+  { name = t.name ^ " keeps meaning"; holds_of = keeps_meaning keeping t }
+
+let prenex = Transform.(negation_normal_form >> prenex_form)
+
+let everywhere =
+  [
+    { name = "search and evaluation agree"; holds_of = search_agrees };
+    { name = "strategies agree"; holds_of = strategies_agree };
+    { name = "the checker confirms"; holds_of = confirmed };
+    keeps Every_verdict Transform.simplification;
+    keeps Every_verdict Transform.negation_normal_form;
+  ]
+
+let of_people =
+  everywhere
+  @ [
+      keeps True_and_false prenex;
+      { name = "what is open is not guessed"; holds_of = open_is_not_guessed };
+      {
+        name = "an answer rests on all it needs";
+        holds_of = rests_on_all_it_needs;
+      };
+      {
+        name = "contradictions are contained";
+        holds_of = contradictions_contained;
+      };
+    ]
+
+let of_dates =
+  everywhere
+  @ [
+      keeps Never_opposite prenex;
+      { name = "dates as if gone through"; holds_of = dates_as_gone_through };
+    ]
+
+(** {1 Unification}
+
+    Two terms made from one by putting variables in place of parts can be made
+    the same again; and what unification gives does make them the same. *)
+
+let unification r =
+  let rec people_list n =
+    if n = 0 then Cases.c "nil"
+    else
+      Apply
+        ( "cons",
+          [ pick r [ Cases.c "ana"; Cases.c "ben" ]; people_list (n - 1) ] )
+  in
+  let rec with_holes vars t =
+    if one_in r 4 then (
+      let sort =
+        match t with
+        | Apply (("nil" | "cons"), _) -> Cases.people
+        | _ -> Cases.person
+      in
+      match List.find_opt (fun (_, t') -> t' = t) !vars with
+      | Some (v, _) when one_in r 2 -> Var v
+      | _ ->
+          let v = fresh (Printf.sprintf "v%d" (List.length !vars)) sort in
+          vars := (v, t) :: !vars;
+          Var v)
+    else
+      match t with
+      | Apply (f, ts) -> Apply (f, List.map (with_holes vars) ts)
+      | t -> t
+  in
+  let sg = Cases.lists.signature in
+  let unify = Unify.unify sg Unify.empty in
+  let t = people_list (below r 5) in
+  let vars = ref [] in
+  let a = with_holes vars t in
+  let b = with_holes vars t in
+  let shown = Printf.sprintf "%s with %s" (Show.term a) (Show.term b) in
+  let same a b s =
+    if Unify.apply s a <> Unify.apply s b then
+      fails "%s\nare not made the same: %s and %s" shown
+        (Show.term (Unify.apply s a))
+        (Show.term (Unify.apply s b))
+  in
+  (match (unify a b, unify b a) with
+  | Ok s, Ok s' ->
+      same a b s;
+      same a b s'
+  | _ -> fails "%s\nboth can be %s, and are not unified" shown (Show.term t));
+  (* Two that may have nothing in common: only what is given is checked. *)
+  let other = with_holes vars (people_list (below r 5)) in
+  match (unify a other, unify other a) with
+  | Ok s, Ok _ -> same a other s
+  | Error _, Error _ -> ()
+  | _ -> fails "%s with %s: one way round only" (Show.term a) (Show.term other)
+
+(** {1 Trying them} *)
+
+(** How a property fails of a case, if it does. An exception is a failure too.
+*)
+let failure p case =
+  match Model.build (theory case) (known case) with
+  | Error _ -> Ok 0
+  | Ok m -> (
+      match p.holds_of case m with
+      | n -> Ok n
+      | exception Fails says -> Error says
+      | exception (Out_of_memory as e) -> raise e
+      | exception e -> Error ("it raises " ^ Printexc.to_string e))
+
+let () =
+  let seed = ref 1 and total = ref 150 and only = ref None in
+  Arg.parse
+    [
+      ("--seed", Arg.Set_int seed, "N  which cases to try (1)");
+      ("--count", Arg.Set_int total, "N  how many of each kind (150)");
+      ( "--only",
+        Arg.Int (fun n -> only := Some n),
+        "N  only the case of this number" );
+    ]
+    (fun a -> raise (Arg.Bad ("unexpected: " ^ a)))
+    "properties [--seed N] [--count N] [--only N]";
+  let numbers =
+    match !only with Some n -> [ n ] | None -> List.init !total Fun.id
+  in
+  let failed = ref false in
+  let report p number says =
+    failed := true;
+    Printf.printf "\nNOT SO: %s\n(--seed %d --only %d)\n%s\n%!" p !seed number
+      says
+  in
+  let chance kind n = Random.State.make [| !seed; kind; n |] in
+  let try_kind kind title make properties =
+    let tried = List.map (fun p -> (p.name, ref 0)) properties in
+    let broken = Hashtbl.create 4 in
+    let refused = ref 0 in
+    List.iter
+      (fun n ->
+        let case = make (chance kind n) in
+        if Result.is_error (Model.build (theory case) (known case)) then
+          incr refused
+        else
+          List.iter
+            (fun p ->
+              if not (Hashtbl.mem broken p.name) then
+                match failure p case with
+                | Ok k ->
+                    let so_far = List.assoc p.name tried in
+                    so_far := !so_far + k
+                | Error _ ->
+                    (* One of each is enough to go on. *)
+                    Hashtbl.replace broken p.name ();
+                    let fails case = Result.is_error (failure p case) in
+                    let case = shrink fails case in
+                    report p.name n
+                      (show case ^ "\n"
+                      ^ Result.fold ~ok:string_of_int ~error:Fun.id
+                          (failure p case)))
+            properties)
+      numbers;
+    Printf.printf "\n%s: %d cases, %d of them refused as theories\n" title
+      (List.length numbers) !refused;
+    List.iter
+      (fun (name, n) ->
+        if not (Hashtbl.mem broken name) then
+          Printf.printf "  %s: held %d times\n" name !n)
+      tried
+  in
+  try_kind 0 "rules over people" about_people of_people;
+  try_kind 1 "formulas over dates" about_dates of_dates;
+  (match
+     List.iter
+       (fun n ->
+         try unification (chance 2 n)
+         with Fails says -> report "unification" n says)
+       numbers
+   with
+  | () -> Printf.printf "\nunification: %d pairs\n" (List.length numbers));
+  if !failed then exit 1

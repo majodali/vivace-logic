@@ -9,7 +9,8 @@ requirements; `docs/decisions.md` the maintainer's rulings.
 ```bash
 eval $(opam env --switch=5.3.0)   # if dune is not on the PATH
 dune build
-dune test                         # the acceptance cases, output pinned
+dune test                         # the acceptance cases, output pinned, and a few random ones
+dune exec test/properties.exe -- --seed 7 --count 1500   # many random ones, about a minute
 dune fmt                          # format; run before committing
 dune promote                      # accept a changed output, after reading the diff
 ```
@@ -24,6 +25,9 @@ dune promote                      # accept a changed output, after reading the d
 - A requirement and its code change together.
 - Expected output of every case is pinned in `test/run.expected`. When it
   changes on purpose, read the diff before promoting.
+- After a change to evaluation or search, run the random properties at length,
+  over seeds not used before, several at once. The rarest faults so far showed
+  once in ten thousand rule sets. Pin what they find in `test/cases.ml`.
 - Messages are written for the modeller: they name the element at fault, in
   its own words, and say what would repair it where that is known.
 - Vivace (`majodali/vivace`) is the source of test cases and practice, not a

@@ -59,6 +59,7 @@ The rulings are in [decisions.md](decisions.md). In short:
 | L13 | Questions are worked back from the goal, breadth first, remembering goals |
 | L14 | Recursion may be removed by meta-rules, each built when a case needs it |
 | L15 | An answer that cannot be reached without a contradicted fact is a contradiction |
+| L16 | Property tests use a small generator of our own, not a library |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;
@@ -83,6 +84,8 @@ that further work will validate them.
 | `lib/show.ml` | Printing formulas, derivations, verdicts and answers for people |
 | `test/cases.ml` | The six acceptance cases of requirements §5, a broken theory, and cases found in review |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
+| `test/generate.ml` | Random cases, and making a failing one smaller (L16) |
+| `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; unification |
 
 Questions are answered by search (`Search.verdict`, `Search.solve`), working
 back from the goal (L13). `Model.build` only checks; `Model.evaluate` derives
@@ -135,23 +138,14 @@ the checker of derivations (R10), a summary view, and the basic
 transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
-1. **Property tests.** Random formulas and rule sets: evaluation kept by
-   simplification and negation normal form; search and evaluation agreeing;
-   every derivation confirmed by the checker; nothing decided changed by
-   filling in an open predicate, by adding facts it does not rest on, or by
-   settling a contradiction either way. All of these were checked by hand
-   with throwaway programs on 2026-12-29 and 30, and found most of the bugs
-   mended then, some of them once in ten thousand rule sets: they are worth
-   running at length after any change to evaluation or search. They need a generator: QCheck would be the first dependency
-   beyond OCaml and dune, so it is a maintainer's call.
-2. **A written notation** (R3), with the round-trip property test. The
+1. **A written notation** (R3), with the round-trip property test. The
    notation is the maintainer's to rule on; options would come first.
-3. **Meta-rules** (L14), the first when a case needs it.
-4. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
+2. **Meta-rules** (L14), the first when a case needs it.
+3. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
    realistic interpretation, as acceptance cases.
-5. **Search order.** Read a goal with few answers before one with many, so that
+4. **Search order.** Read a goal with few answers before one with many, so that
    an empty one ends a branch at once.
-6. Later: a general prover for full first-order formulas, arithmetic,
+5. Later: a general prover for full first-order formulas, arithmetic,
    external solvers, rewrite rules as models (waits on
    `vivace-transformations`, L5).
 
@@ -167,7 +161,11 @@ and what was chosen; all of it is open to correction.
   sort not listed and not bound by a fact, are not worked out bottom-up;
   search answers them.
 - A rule with a "not" condition has no clause it can be read back from.
-- No property tests yet; the project has no dependency beyond OCaml and dune.
+- Prenex form can turn an answer into unknown: a quantifier over dates is taken
+  away from what limits it, and an unknown part comes before a contradicted one
+  (L15). It never gives an opposite answer.
+- The random properties cover rules over a few people and formulas over dates;
+  not lists, functions in rules, or constraints.
 - `dune build` also runs the tests (the pinned output is part of the
   default target). Use `dune test`, then `dune promote` after reading the
   diff.
