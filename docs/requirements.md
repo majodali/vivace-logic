@@ -419,3 +419,41 @@ text is in [examples/passport.logic](../examples/passport.logic).
 4. It ends with 0; with 1 where something that must hold does not, or a fact is
    both true and false; with 2 where a file cannot be read or used. What must
    hold and is not known does not count as failing.
+
+## 15. Vivace's waiting cases (2026-12-30)
+
+Stated in the notation over data from two of Vivace's trials: the community
+garden (`usability/pex-5`) and the house move (`usability/data-2`). They are in
+[examples/vivace](../examples/vivace), a theory in one file and what is known
+on a given day in another, and are run by `test/command.t`.
+
+| Case | Said as | Answer |
+|---|---|---|
+| F62, every bed is dug and sown | `garden open()`, a rule | false while a bed or the water waits, and which; then true, bed by bed |
+| F15, the confirmer is not the finisher | a constraint, and `checked by` as a rule | Ana's own confirmation is reported and is no check; Ben's is one |
+| H7, at most one | a constraint like any other | holds when a new day replaces the old; broken by two days recorded at once |
+| F21, derived facts | rules | what follows is worked out again when a day changes: the notice still in time, the booking not standing. Explanations tell stated from derived |
+
+The answers for the garden are those of Vivace's own `status` on the same
+history: open, checked by Ben, and Ana's confirmation a problem.
+
+The logic also says what Vivace's rule does not: Ben dug a bed and connected
+the water, so nobody confirmed who "had a hand in" the work.
+
+**What could not be said, or not well.** For the maintainer:
+
+1. *A rule cannot say "for every".* "The garden is open if every bed is ready"
+   takes two rules and an invented fact, `some bed waits()`, and the
+   explanation speaks of that fact. It is what the writers of Vivace's trials
+   reached for first.
+2. *A theory cannot say that a fact is only worked out.* `garden open()` can be
+   stated by hand, and is then true. The constraint that says what open means
+   catches it here; without one nothing would.
+3. *What is known on one day repeats what was known the day before,* and the
+   things of each sort repeat the constants.
+4. *No arithmetic on dates, and no decimals.* "14 days before the opening day"
+   is worked out by hand and stated; a bed 2.5 metres long is left out.
+
+Explanations of a "no" give the first condition that fails (L12): why the
+garden is not open names the water, and not also the bed. Asking which beds are
+not ready gives those.

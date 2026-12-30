@@ -1,0 +1,17 @@
+# Two people recorded a day for the move on the same day.
+
+known for moving
+
+things:
+  home: the flat
+  firm: the removal firm
+stated:
+  day recorded(2027-06-12, 2027-03-02) from "Mira, 2027-03-02"
+  quote recorded(the removal firm, 850, 2027-03-09) from "Tom, 2027-03-09"
+  letter sent(the flat) from "Tom, 2027-04-20"
+  notice recorded(the flat, 2027-04-20) from "Tom, 2027-04-20"
+  booked(the removal firm, 2027-06-12) from "Mira, 2027-04-22"
+  day recorded(2027-06-19, 2027-05-10) from "Mira, 2027-05-10"
+  day recorded(2027-06-26, 2027-05-10) from "Tom, 2027-05-10"
+
+ask for any date d: moving day(d)

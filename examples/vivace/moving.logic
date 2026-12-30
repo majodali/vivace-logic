@@ -1,0 +1,48 @@
+# Moving house, from Vivace's second data trial (usability/data-2). A new day
+# for the move replaces the old one, and what follows from the values is worked
+# out, never stated (F21).
+
+theory moving
+
+sorts: home, firm
+constants:
+  home: the flat
+  firm: the removal firm
+facts:
+  # What people recorded: the value, and the day it was recorded.
+  day recorded(date, date)
+  quote recorded(firm, whole number, date)
+  notice recorded(home, date)
+  letter sent(home)
+  booked(firm, date)
+
+  # What follows.
+  day replaced(date, date)
+  moving day(date)
+  quote(firm, whole number)
+  notice day known(home)
+  notice in time(home)
+  within budget(firm)
+  booking stands(firm)
+
+rules:
+  for any date d, r, e, s:
+    replaced: day replaced(d, r) if day recorded(d, r) and day recorded(e, s)
+      and r < s
+    the latest: moving day(d) if day recorded(d, r) and not day replaced(d, r)
+  for any firm f and whole number n and date r:
+    a quote: quote(f, n) if quote recorded(f, n, r)
+    a quote we can pay: within budget(f) if quote(f, n) and n <= 900
+  for any home h and date d, m:
+    notice is known: notice day known(h) if notice recorded(h, d)
+    notice before the move: notice in time(h) if notice recorded(h, d)
+      and d <= 2027-05-01 and moving day(m) and d < m
+  for any firm f and date d:
+    booked for the day: booking stands(f) if booked(f, d) and moving day(d)
+
+must hold:
+  one moving day: for every date d: for every date e:
+    if (moving day(d) and moving day(e)) then d = e
+  one quote from each: for every firm f:
+    for every whole number n: for every whole number m:
+      if (quote(f, n) and quote(f, m)) then n = m

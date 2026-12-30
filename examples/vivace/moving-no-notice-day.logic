@@ -1,0 +1,14 @@
+# The letter is sent, and nobody has recorded on which day.
+
+known for moving
+
+things:
+  home: the flat
+  firm: the removal firm
+stated:
+  day recorded(2027-06-12, 2027-03-02) from "Mira, 2027-03-02"
+  quote recorded(the removal firm, 850, 2027-03-09) from "Tom, 2027-03-09"
+  letter sent(the flat) from "Tom, 2027-04-20"
+
+ask: notice day known(the flat)
+ask: notice in time(the flat)

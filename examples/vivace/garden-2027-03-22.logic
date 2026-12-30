@@ -1,0 +1,36 @@
+# The garden when two of its three beds are sown.
+
+known for garden
+
+things:
+  bed: North Bed, South Bed, Herb Spiral
+  person: Ana, Ben
+  work: opening the garden, digging North Bed, digging South Bed,
+    digging Herb Spiral, sowing North Bed, sowing South Bed,
+    sowing Herb Spiral, connecting the water
+stated:
+  part of(digging North Bed, opening the garden)
+  part of(digging South Bed, opening the garden)
+  part of(digging Herb Spiral, opening the garden)
+  part of(sowing North Bed, opening the garden)
+  part of(sowing South Bed, opening the garden)
+  part of(sowing Herb Spiral, opening the garden)
+  part of(connecting the water, opening the garden)
+  plumber quotes(1150) from "Ben, 2027-03-06"
+  opens on(2027-04-24) from "Ana, 2027-03-08"
+  # Worked out by hand: 14 days before the opening day.
+  latest sowing day(2027-04-10)
+  finished(Ana, digging North Bed) from "2027-03-05"
+  dug over(North Bed) from "Ana, 2027-03-05"
+  finished(Ana, digging South Bed) from "2027-03-12"
+  dug over(South Bed) from "Ana, 2027-03-12"
+  finished(Ben, digging Herb Spiral) from "2027-03-13"
+  dug over(Herb Spiral) from "Ben, 2027-03-13"
+  finished(Ana, sowing North Bed) from "2027-03-20"
+  sown on(North Bed, 2027-03-20) from "Ana, 2027-03-20"
+  finished(Ana, sowing South Bed) from "2027-03-22"
+  sown(South Bed) from "Ana, 2027-03-22"
+
+ask: garden open()
+ask for any bed b: ready(b)
+ask for any bed b: not ready(b)

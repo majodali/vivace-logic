@@ -1,0 +1,61 @@
+# The community garden, from Vivace's ninth trial (usability/pex-5):
+# "the garden is open when every bed is dug over and sown and the water is
+# connected", and someone other than whoever did the work confirms it.
+
+theory garden
+
+sorts: bed, person, work
+constants:
+  bed: North Bed, South Bed, Herb Spiral
+  person: Ana, Ben
+  work: opening the garden, digging North Bed, digging South Bed,
+    digging Herb Spiral, sowing North Bed, sowing South Bed,
+    sowing Herb Spiral, connecting the water
+facts:
+  dug over(bed)
+  sown on(bed, date)
+  sown(bed)
+  ready(bed)
+  some bed waits()
+  water connected()
+  garden open()
+  plumber quotes(whole number)
+  opens on(date)
+  latest sowing day(date)
+  finished(person, work)
+  confirmed(person, work)
+  checked by(work, person)
+  part of(work, work)
+  had a hand in(person, work)
+
+rules:
+  for any bed b and date d:
+    sown on a day: sown(b) if sown on(b, d)
+  for any bed b:
+    a bed is ready: ready(b) if dug over(b) and sown(b)
+    a bed waits: some bed waits() if not ready(b)
+  the garden is open: garden open() if water connected() and not some bed waits()
+
+  # Under "independent", the finisher's own confirmation is no check (F15).
+  for any person p and work w, v:
+    a check: checked by(w, p) if confirmed(p, w) and not finished(p, w)
+    did it: had a hand in(p, w) if finished(p, w)
+    did a part: had a hand in(p, w) if had a hand in(p, v) and part of(v, w)
+
+must hold:
+  # F62, said outright. The rules above have to say it by way of "some bed waits".
+  what open means: garden open() if and only if
+    (water connected() and (for every bed b: dug over(b) and sown(b)))
+  the confirmer is not the finisher: for every person p: for every work w:
+    not (confirmed(p, w) and finished(p, w))
+  one sowing day: for every bed b: for every date d: for every date e:
+    if (sown on(b, d) and sown on(b, e)) then d = e
+  one opening day: for every date d: for every date e:
+    if (opens on(d) and opens on(e)) then d = e
+  one quote: for every whole number n: for every whole number m:
+    if (plumber quotes(n) and plumber quotes(m)) then n = m
+  the quote is at most 1200: for every whole number n:
+    if plumber quotes(n) then n <= 1200
+  open by May: for every date d: if opens on(d) then d <= 2027-05-01
+  North Bed in time: for every date d: for every date last:
+    if (sown on(North Bed, d) and latest sowing day(last)) then d <= last

@@ -9,4 +9,5 @@
  (deps
   %{bin:vivace-logic}
   (glob_files texts/*.logic)
-  ../examples/passport.logic))
+  ../examples/passport.logic
+  (glob_files ../examples/vivace/*.logic)))

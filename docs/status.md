@@ -93,6 +93,7 @@ that further work will validate them.
 | `test/generate.ml` | Random cases, and making a failing one smaller (L16) |
 | `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; unification; the notation is read back the same |
 | `test/command.t` | The command, run; its output is pinned |
+| `examples/vivace/` | Vivace's waiting cases, over data from its trials; requirements §15 |
 | `examples/passport.logic`, `test/texts/` | A theory as text, with what is known and two questions; texts with faults |
 
 Questions are answered by search (`Search.verdict`, `Search.solve`), working
@@ -147,12 +148,13 @@ transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
 1. **Meta-rules** (L14), the first when a case needs it.
-2. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
-   realistic interpretation, as acceptance cases.
+2. **What Vivace's cases asked for** (requirements §15): "for every" in a
+   rule's conditions; facts that may only be worked out; what is known in
+   layers; arithmetic on dates. Each needs a ruling.
 3. **Search order.** Read a goal with few answers before one with many, so that
    an empty one ends a branch at once.
-4. **Sentences** for predicates in the notation (L17), when Vivace's cases are
-   stated here.
+4. **Sentences** for predicates in the notation (L17). Vivace's cases are
+   stated now, and could be read and written without them.
 5. Later: a general prover for full first-order formulas, arithmetic,
    external solvers, rewrite rules as models (waits on
    `vivace-transformations`, L5).
