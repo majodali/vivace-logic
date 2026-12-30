@@ -78,8 +78,9 @@ for every outcome o: for every person p: for every person q:
   explanations would read as sentences too ("c is an ancestor of a").
 - *Against:* more texts have two readings, and each kind must be found and
   refused: a sentence that fits two forms, a slot that can end in two places,
-  a form with `if`, `and` or `not` in its own words. Vivace's audit of this
-  found 33 of 44 cases resolved in silence. Terms inside terms still need A.
+  a form with `if`, `and` or `not` in its own words. Vivace's audit of its
+  plans and facts found 44 such cases, 33 of them resolved in silence; about a
+  dozen came from reading sentences. Terms inside terms still need A.
   Every explanation printed today changes.
 
 ### C. The symbols of logic programming
