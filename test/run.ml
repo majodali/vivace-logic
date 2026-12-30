@@ -299,8 +299,7 @@ let () =
     (fun preds ->
       ask (build (unless_open preds) unless_known) (holds "zz" [ c "a" ]))
     [ unless_preds; List.rev unless_preds ];
-  (* Open to the maintainer (status.md section 4, point 5): a contradiction in a
-     part that does not decide the whole. *)
+  (* A contradiction in a part that does not decide the whole (L15). *)
   ask
     (build work allowed_anyway)
     (Or
@@ -498,6 +497,53 @@ let () =
   print_endline "\nnot a circle: q(a)";
   settle m "in rounds" (within 10_000 Strategy.default) (holds "q" [ c "a" ]);
   settle m "tables first" (within 10_000 tables) (holds "q" [ c "a" ]);
+
+  section "What leans on a contradiction";
+  List.iter
+    (fun owners ->
+      let m = build closing (closing_known owners) in
+      Printf.printf "\nowners: %s\n"
+        (if owners = [] then "none" else String.concat ", " owners);
+      List.iter
+        (fun f ->
+          print_endline (Show.formula f);
+          (match Model.evaluate m f with
+          | Ok v ->
+              check_verdict m "evaluation" v;
+              Printf.printf "  evaluation: %s\n" (kind v)
+          | Error fs -> faults fs);
+          settle m "search" Strategy.default f)
+        closing_questions)
+    [ []; [ "ana" ] ];
+  let m = build closing (closing_known []) in
+  ask m (List.nth closing_questions 2);
+  let p = fresh "p" person in
+  (match
+     Search.solve m
+       { find = [ p ]; such_that = holds "can close" [ Var p; c "o1" ] }
+   with
+  | Ok next -> Printf.printf "\nwho can close?\n%s\n" (Show.answers next)
+  | Error fs -> faults fs);
+  ask
+    (build denied_through_not denied_through_not_known)
+    (forall "x" person (fun x ->
+         exists "y" person (fun y -> Iff (holds "q" [ x ], holds "b1" [ y ]))));
+  let m = build unknown_in_part unknown_in_part_known in
+  ask m (holds "p" [ c "a" ]);
+  ask m (holds "r" [ c "a"; c "a" ]);
+  let m = build shown_false_though_open shown_false_though_open_known in
+  ask m (holds "s" [ c "b" ]);
+  ask m (holds "s" [ c "a" ]);
+  ask (build shown_false_late shown_false_late_known) (holds "q" [ c "a" ]);
+  let m = build endless_denied endless_known in
+  (match
+     Search.verdict
+       ~strategy:(within 10_000 Strategy.default)
+       m
+       (holds "content" [ c "a" ])
+   with
+  | Ok v -> Printf.printf "\ncontent(a), denied?\n%s\n" (Show.verdict v)
+  | Error fs -> faults fs);
 
   section "Checking derivations";
   let m = build travel travel_known in

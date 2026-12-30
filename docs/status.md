@@ -40,7 +40,7 @@ expression model for every reader (H12).
 
 ## 2. What has been ruled
 
-The eleven rulings are in [decisions.md](decisions.md). In short:
+The rulings are in [decisions.md](decisions.md). In short:
 
 | | Ruling |
 |---|---|
@@ -58,6 +58,7 @@ The eleven rulings are in [decisions.md](decisions.md). In short:
 | L12 | A "no" names one failing condition for each rule, and rests only on what shows it to fail |
 | L13 | Questions are worked back from the goal, breadth first, remembering goals |
 | L14 | Recursion may be removed by meta-rules, each built when a case needs it |
+| L15 | An answer that cannot be reached without a contradicted fact is a contradiction |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;
@@ -99,53 +100,32 @@ How evaluation works (`lib/model.ml`):
 4. Saturate each component in order, three-valued: a rule instance whose
    conditions are unknown leaves its conclusion unknown.
    Every fact comes first, then what is not known, from nothing up.
-5. Evaluate the formula, Kleene-style, recording a derivation. A fact that is
-   not derived is ruled out rule by rule (L12).
+   Where a fact comes out both true and false, everything is derived again
+   without leaning on such facts, noting what can only be reached through
+   one (L15).
+   Where a fact is shown false only after something was left unknown because
+   of it, the components are gone over once more.
+5. Evaluate the formula, recording a derivation. A fact that is not derived is
+   ruled out rule by rule (L12).
    Quantifiers go through listed things or, where the sort is not listed,
    the things that could affect the answer (L11).
 
 Five of the six acceptance cases evaluate correctly. Appending lists needs
 search, which answers it in every direction. Every question evaluation
-answers is also put to search, and the two agree, except on status §4.5,
-where they differ as described there. How search works and the choices made
-in building it: requirements §9.
+answers is also put to search, and the two agree. How search works and the
+choices made in building it: requirements §9.
 
-## 4. Open, awaiting the maintainer's view
+## 4. Choices ruled
 
-Two choices made in building (requirements §8) wait for a ruling. Each has
-its options, their costs and a recommendation. Until a ruling, the code keeps
-the first option of each, which is what is built.
+Nothing is waiting for a ruling. The five choices that were:
 
-**4.1** is ruled: L11.
-
-**4.2** is ruled: L12.
-
-**4.3** is replaced by L13: a question no longer derives what it does not need.
-
-**4.4 A fact both true and false, inside a rule's conditions.**
-- (a) As built: it counts as true; the contradiction shows only when asked
-  about, or in `Model.contradictions`.
-- (b) A conclusion drawn from it carries the contradiction with it: the
-  result says it rests on a contradicted fact.
-- (c) A contradiction anywhere refuses the model. Cost: one bad fact stops
-  every question.
-
-  *Recommended:* (b). Nothing derived from a contradiction should look
-  sound. Cost: a new kind of thing to rest on (`Outcome.assumption`).
-
-**4.5 A contradiction in a part that does not decide the whole.** Found in
-review. `finishes(ana, o1) or may confirm(ana, o1)`: the first part is true,
-the second contradicted, and the whole is reported as a contradiction
-(pinned in `test/run.expected`, "Found in review").
-- (a) As built: any contradiction met while evaluating makes the verdict a
-  contradiction.
-- (b) Only a contradiction in a part that decides the result does; the
-  others are noted with the answer.
-- (c) Contradicted facts are unknown while evaluating a formula.
-
-  *Recommended:* (b), with (4.4 b) for the note. Cost: evaluation records
-  contradictions met instead of raising at the first. Search (lib/search.ml)
-  already answers as in (b), so until the ruling the two differ here.
+| Point | Ruling |
+|---|---|
+| 4.1 "For every" over dates and numbers | L11 |
+| 4.2 What "not derivable" rests on | L12 |
+| 4.3 The limit on derived facts | replaced by L13 |
+| 4.4 A contradicted fact in a rule's conditions | L15 |
+| 4.5 A contradiction in a part that does not decide the whole | L15 |
 
 ## 5. Next steps, in order
 
@@ -154,20 +134,21 @@ the checker of derivations (R10), a summary view, and the basic
 transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
-1. **Rulings on §4.** Two points left. 4.4 and 4.5 change what evaluation
-   gives; the others only confirm what is built.
-2. **Property tests.** Random formulas over the acceptance signatures:
-   evaluation kept by simplification and negation normal form; search and
-   evaluation agreeing wherever evaluation decides; every derivation
-   confirmed by the checker; unification giving a unifier that makes both
-   sides equal. Needs a generator; QCheck would be the first dependency
+1. **Search says why a "no" is one**, rule by rule, as evaluation does (L12).
+   Also: read a goal with few answers before one with many, so that an empty
+   one ends a branch at once.
+2. **Property tests.** Random formulas and rule sets: evaluation kept by
+   simplification and negation normal form; search and evaluation agreeing;
+   every derivation confirmed by the checker; nothing decided changed by
+   filling in an open predicate, by adding facts it does not rest on, or by
+   settling a contradiction either way. All of these were checked by hand
+   with throwaway programs on 2026-12-29 and 30, and found most of the bugs
+   mended then, some of them once in ten thousand rule sets: they are worth
+   running at length after any change to evaluation or search. They need a generator: QCheck would be the first dependency
    beyond OCaml and dune, so it is a maintainer's call.
 3. **A written notation** (R3), with the round-trip property test. The
    notation is the maintainer's to rule on; options would come first.
-4. **Search, third pass.** Say why a "no" is one, rule by rule, as evaluation
-   does (L12); contradictions noted with an answer (§4.5 b) instead of only
-   for closed atomic questions; read a goal with few answers before one with
-   many, so that an empty one ends a branch at once.
+4. **Meta-rules** (L14), the first when a case needs it.
 5. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
    realistic interpretation, as acceptance cases.
 6. Later: a general prover for full first-order formulas, arithmetic,
@@ -185,10 +166,7 @@ and what was chosen; all of it is open to correction.
 - Rules whose conditions use a function symbol, or that have variables of a
   sort not listed and not bound by a fact, are not worked out bottom-up;
   search answers them.
-- With `remember`, search fills every table before its first answer, so a
-  query with infinitely many answers runs to its step limit.
 - A rule with a "not" condition has no clause it can be read back from.
-- Contradictions within rule conditions are not raised (§4, point 4).
 - No property tests yet; the project has no dependency beyond OCaml and dune.
 - `dune build` also runs the tests (the pinned output is part of the
   default target). Use `dune test`, then `dune promote` after reading the

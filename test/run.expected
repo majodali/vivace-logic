@@ -94,7 +94,7 @@ TRUE
 search agrees
 
 may confirm(ana, o1)
-CONTRADICTION
+CONTRADICTION over may confirm(ana, o1)
   for:
     true: may confirm(ana, o1) (stated)
   against:
@@ -490,16 +490,10 @@ FALSE
 search agrees
 
 finishes(ana, o1) or may confirm(ana, o1)
-CONTRADICTION
-  for:
-    true: may confirm(ana, o1) (stated)
-  against:
-    false: may confirm(ana, o1) (by rule "no one confirms their own work", with p = ana, o = o1)
-      true: finishes(ana, o1) (stated)
-search differs:
 TRUE
   true: finishes(ana, o1) or may confirm(ana, o1)
     true: finishes(ana, o1) (stated)
+search agrees
 
 == Summaries ==
 
@@ -744,6 +738,156 @@ not a circle: q(a)
   in rounds: TRUE
   tables first: TRUE
 
+== What leans on a contradiction ==
+
+owners: none
+may confirm(ana, o1)
+  evaluation: CONTRADICTION
+  search: CONTRADICTION
+not may confirm(ana, o1)
+  evaluation: CONTRADICTION
+  search: CONTRADICTION
+can close(ana, o1)
+  evaluation: CONTRADICTION
+  search: CONTRADICTION
+finishes(ana, o1) and may confirm(ana, o1)
+  evaluation: CONTRADICTION
+  search: CONTRADICTION
+finishes(ana, o1) or may confirm(ana, o1)
+  evaluation: TRUE
+  search: TRUE
+asks(ana, o1) or may confirm(ana, o1)
+  evaluation: UNKNOWN
+  search: UNKNOWN
+if may confirm(ana, o1) then finishes(ana, o1)
+  evaluation: TRUE
+  search: TRUE
+for some person p: can close(p, o1)
+  evaluation: CONTRADICTION
+  search: CONTRADICTION
+can close(ben, o1)
+  evaluation: FALSE
+  search: FALSE
+
+owners: ana
+may confirm(ana, o1)
+  evaluation: CONTRADICTION
+  search: CONTRADICTION
+not may confirm(ana, o1)
+  evaluation: CONTRADICTION
+  search: CONTRADICTION
+can close(ana, o1)
+  evaluation: TRUE
+  search: TRUE
+finishes(ana, o1) and may confirm(ana, o1)
+  evaluation: CONTRADICTION
+  search: CONTRADICTION
+finishes(ana, o1) or may confirm(ana, o1)
+  evaluation: TRUE
+  search: TRUE
+asks(ana, o1) or may confirm(ana, o1)
+  evaluation: UNKNOWN
+  search: UNKNOWN
+if may confirm(ana, o1) then finishes(ana, o1)
+  evaluation: TRUE
+  search: TRUE
+for some person p: can close(p, o1)
+  evaluation: TRUE
+  search: TRUE
+can close(ben, o1)
+  evaluation: FALSE
+  search: FALSE
+
+can close(ana, o1)
+CONTRADICTION over may confirm(ana, o1)
+  for:
+    true: may confirm(ana, o1) (by rule "managers confirm", with p = ana, o = o1)
+      true: manages(ana, o1) (stated)
+  against:
+    false: may confirm(ana, o1) (by rule "no one confirms their own work", with p = ana, o = o1)
+      true: finishes(ana, o1) (stated)
+search agrees
+
+who can close?
+end: searched everything; more could be reached only through may confirm(ana, o1), which is both true and false
+
+for every person x: for some person y: q(x) if and only if b1(y)
+CONTRADICTION over q(d)
+  for:
+    true: q(d) (stated)
+  against:
+    false: q(d) (by rule "r0", with z = d, x = b)
+      true: not p(b)
+        false: p(b) (not derivable)
+      true: not r(b, b)
+        false: r(b, b) (not derivable)
+    resting on: every true "p" is known; every true "r" is known
+search agrees
+
+p(a)
+FALSE
+  false: p(a) (not derivable)
+    not by rule "r2", given r(a, a): a condition fails
+      false: s(a) (not derivable)
+  resting on: every true "p" is known; every true "r" is known; every true "s" is known
+search agrees
+
+r(a, a)
+CONTRADICTION over r(a, a)
+  for:
+    true: r(a, a) (stated)
+  against:
+    false: r(a, a) (by rule "r3", with y = a, z = a)
+      true: not p(a)
+        false: p(a) (not derivable)
+          not by rule "r2", given r(a, a): a condition fails
+            false: s(a) (not derivable)
+    resting on: every true "p" is known; every true "r" is known; every true "s" is known
+search agrees
+
+s(b)
+FALSE
+  false: s(b) (not derivable)
+    not by rule "r1", given e(a): a condition fails
+      false: q(a) (by rule "r3", with y = a)
+        true: u(a) (stated)
+  resting on: every true "e" is known; every true "s" is known
+search agrees
+
+s(a)
+CONTRADICTION over s(a)
+  for:
+    true: s(a) (stated)
+  against:
+    false: s(a) (by rule "r2", with z = a, y = b)
+      true: not s(b)
+        false: s(b) (not derivable)
+          not by rule "r1", given e(a): a condition fails
+            false: q(a) (by rule "r3", with y = a)
+              true: u(a) (stated)
+      true: b0(a) (stated)
+    resting on: every true "e" is known; every true "s" is known
+search agrees
+
+q(a)
+FALSE
+  false: q(a) (not derivable)
+    not by rule "r0", given y = a: a condition fails
+      false: s(a) (by rule "r2", with x = a)
+        true: not u(a)
+          false: u(a) (not derivable)
+    not by rule "r0", given y = b: a condition fails
+      false: s(b) (by rule "r2", with x = b)
+        true: not u(b)
+          false: u(b) (not derivable)
+  resting on: every true "q" is known; every true "u" is known; every person is listed
+search agrees
+
+content(a), denied?
+UNKNOWN
+  the search reached its limit of steps
+  content(a) is shown, but whether it can be shown to be otherwise too is not settled
+
 == Checking derivations ==
 as found: confirmed
 for ana instead of ben: refused, at valid for(ana, tokyo): rule "valid for a trip", with these bindings, concludes valid for(ben, tokyo).
@@ -773,4 +917,4 @@ fault: the value of north: "north" is a constructor: it builds a thing of its ow
 dug(b)
 fault: the formula: b is free: a formula here says what it is about.
 
-derivations confirmed by the checker: 276, with 53 steps taken on trust
+derivations confirmed by the checker: 326, with 62 steps taken on trust

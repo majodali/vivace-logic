@@ -45,22 +45,44 @@ type just =
 
 type node = { claim : formula; holds : bool; just : just }
 
+type dispute = O.answer * O.answer
+(** What shows a fact true, and what shows it false. *)
+
 type state = {
   goals : goal list;
   s : U.subst;
   nodes : node Ids.t;
   rests : O.assumption list;
   depth : int;  (** rules applied one inside another, at the deepest *)
+  unsure : O.unknown list;
+      (** what this branch takes for granted that is not known: it matters only
+          if nothing else in the branch fails *)
+  over : dispute option;
+      (** a fact both true and false that this branch leans on (L15) *)
 }
 
 (** {1 Tables} *)
 
 type status = Complete | Filling of int  (** in the fixpoint numbered *)
 
+(** How well a table's fact is settled, the least first: a way to it that is
+    better settled takes the place of the others. *)
+type standing = Leaning | Not_known of O.unknown list | Settled
+
+type found = {
+  inst : fact;
+  how : O.derivation;
+  on : O.assumption list;
+  leans : dispute option;
+  maybe : O.unknown list;
+      (** why it is not known, if it is not: it is no answer, but nor is it a
+          "no" *)
+}
+
 type table = {
   call : fact;
-  mutable found : (fact * O.derivation * O.assumption list) list;
-  index : unit U.Keyed.t;  (** the facts of [found] *)
+  mutable found : found list;
+  index : standing U.Keyed.t;  (** the facts of [found] *)
   mutable status : status;
   mutable t_unsettled : O.unknown list;
   mutable t_used : O.assumption list;
@@ -69,6 +91,7 @@ type table = {
 type decision =
   | Yes of O.answer
   | No of O.answer  (** its derivation shows the formula false *)
+  | Both of dispute  (** it cannot be settled without a fact that is both *)
   | Undecided of O.unknown list
   | Later  (** the effort allowed for now was not enough *)
 
@@ -93,7 +116,30 @@ type t = {
   pending : bool ref;  (** some "not" of this fixpoint needs more effort *)
   effort : int ref;  (** steps a "not" is allowed for now *)
   deadline : int option ref;  (** when the outermost "not" gives up *)
+  deniable : string list;  (** predicates that something could show false *)
+  disputable : string list;
+      (** predicates that something could show true, and something false *)
+  telling : bool;
+      (** finding only whether a fact is shown so, and not whether the opposite
+          is too: a disputed fact counts as true where it is wanted true, and as
+          false where it is wanted false *)
+  aside : (table list U.Keyed.t * table list ref) option;
+      (** the tables for that, kept apart *)
+  told : O.answer option U.Keyed.t;  (** what it found *)
+  being_told : (string * term list) list ref;
+  denied : O.answer option U.Keyed.t;
+      (** facts shown false, leaning on no dispute *)
+  being_denied : (string * term list) list ref;
+  unchecked : formula list ref;
+      (** facts shown, whose opposite is still being looked for *)
 }
+
+(** Whether something shows a fact so, whatever shows the opposite. *)
+type told =
+  | Told of O.answer
+  | Not_told
+  | Not_yet  (** the effort allowed for now was not enough *)
+  | Gave_up of O.limit
 
 exception Out_of_steps
 exception Out_of_effort
@@ -102,9 +148,11 @@ type run = {
   mutable cut : bool;  (** a branch was cut at the depth limit *)
   mutable unsettled : O.unknown list;
   mutable used : O.assumption list;  (** sorts gone through thing by thing *)
+  mutable disputes : dispute list;
+      (** those that branches otherwise done lean on *)
 }
 
-let new_run () = { cut = false; unsettled = []; used = [] }
+let new_run () = { cut = false; unsettled = []; used = []; disputes = [] }
 let union a b = List.sort_uniq compare (a @ b)
 
 (** A reason with its variables numbered by their order: the same reason met
@@ -121,7 +169,10 @@ let settled_names why =
   match why with
   | O.Not_bound f -> O.Not_bound (number f)
   | Circular f -> Circular (number f)
+  | Not_checked f -> Not_checked (number f)
   | w -> w
+
+let lean run dispute = if run.disputes = [] then run.disputes <- [ dispute ]
 
 let unsettle run why =
   run.unsettled <- union run.unsettled (List.map settled_names why)
@@ -137,6 +188,18 @@ let make ?(strategy = Strategy.default) (m : Model.t) =
           | exception _ -> None)
       m.known.facts
   in
+  let shown positive =
+    List.filter_map
+      (fun (st : Interpretation.stated) ->
+        if st.fact.positive = positive then Some st.fact.about.pred else None)
+      m.known.facts
+    @ List.filter_map
+        (fun (r : rule) ->
+          if r.conclude.positive = positive then Some r.conclude.about.pred
+          else None)
+        m.theory.rules
+  in
+  let false_ones = shown false in
   {
     m;
     sg = m.theory.signature;
@@ -156,10 +219,35 @@ let make ?(strategy = Strategy.default) (m : Model.t) =
     pending = ref false;
     effort = ref 0;
     deadline = ref None;
+    deniable = List.sort_uniq compare false_ones;
+    denied = U.Keyed.create 16;
+    being_denied = ref [];
+    disputable =
+      List.sort_uniq compare
+        (List.filter (fun p -> List.mem p false_ones) (shown true));
+    telling = false;
+    aside = Some (U.Keyed.create 16, ref []);
+    told = U.Keyed.create 16;
+    being_told = ref [];
+    unchecked = ref [];
   }
 
 (** Whether tables are filled a round at a time, answers coming out between. *)
 let in_rounds c = c.strategy.remember && c.strategy.order = Breadth_first
+
+let start root =
+  {
+    goals = [ root ];
+    s = U.empty;
+    nodes = Ids.empty;
+    rests = [];
+    depth = 0;
+    unsure = [];
+    over = None;
+  }
+
+(** Of two disputes, the first met. *)
+let either a b = match a with Some _ -> a | None -> b
 
 let tick c =
   incr c.steps;
@@ -348,7 +436,37 @@ let over cap depth = match cap with Some k -> depth > k | None -> false
 (** A step of a search, before it is read back as answers. *)
 type sstep =
   | S_answer of state * (unit -> sstep)
-  | S_end of O.ending * O.assumption list
+  | S_end of O.ending * O.assumption list * dispute list
+
+let open_pred c p = List.mem p c.m.known.open_preds
+
+(** A variable in the goals whose sort is listed, one listed in full first. *)
+let listed_in c st =
+  let vars =
+    List.fold_left
+      (fun acc g ->
+        let ts =
+          match g.kind with
+          | Eval (_, _, args) -> List.map (U.apply st.s) args
+          | k -> terms_of (U.apply_formula st.s (fst (claim_of k)))
+        in
+        List.fold_left term_vars acc ts)
+      [] st.goals
+  in
+  let listed (v : var) =
+    match v.sort with
+    | Named s -> List.mem_assoc s c.m.known.things
+    | Value _ -> false
+  in
+  let complete (v : var) =
+    match v.sort with
+    | Named s -> not (List.mem s c.m.known.open_sorts)
+    | Value _ -> false
+  in
+  let vars = List.filter listed vars in
+  match List.find_opt complete vars with
+  | Some v -> Some v
+  | None -> List.nth_opt vars 0
 
 (** States after resolving [fa], the atom of [g], with stated facts and with
     rules, positive or negative. *)
@@ -411,26 +529,32 @@ let rec resolve c run ~cap st g (fa : fact) ~positive =
 (** States after reading the table of [fa]. *)
 and from_table c run st g (fa : fact) =
   let t = complete c (U.apply_fact st.s fa) in
-  unsettle run t.t_unsettled;
-  run.used <- union run.used t.t_used;
 
-  List.filter_map
-    (fun ((inst : fact), d, rests) ->
-      tick c;
-      let ren = rename_apart (List.fold_left term_vars [] inst.args) in
-      let args = List.map (substitute_term ren) inst.args in
-      match U.unify_all c.sg st.s fa.args args with
-      | Error _ -> None
-      | Ok s ->
-          Some
-            (settle
-               { st with s; rests = union st.rests rests }
-               g
-               (J_given
-                  (if ren = [] then d
-                   else map_derivation (substitute_term ren) d))
-               []))
-    t.found
+  run.used <- union run.used t.t_used;
+  (if t.t_unsettled = [] then [] else [ granting st g t.t_unsettled ])
+  @ List.filter_map
+      (fun { inst; how = d; on = rests; leans; maybe } ->
+        tick c;
+        let ren = rename_apart (List.fold_left term_vars [] inst.args) in
+        let args = List.map (substitute_term ren) inst.args in
+        match U.unify_all c.sg st.s fa.args args with
+        | Error _ -> None
+        | Ok s ->
+            Some
+              (settle
+                 {
+                   st with
+                   s;
+                   rests = union st.rests rests;
+                   over = either st.over leans;
+                   unsure = union st.unsure maybe;
+                 }
+                 g
+                 (J_given
+                    (if ren = [] then d
+                     else map_derivation (substitute_term ren) d))
+                 []))
+      t.found
 
 (** The table of [fa], complete unless this fixpoint is filling it. *)
 and complete c (fa : fact) =
@@ -513,7 +637,9 @@ and forget c drop =
 and completed c k =
   let circular t =
     !(c.negating) <> []
-    && List.exists (function O.Circular _ -> true | _ -> false) t.t_unsettled
+    && List.exists
+         (function O.Circular _ -> true | _ -> false)
+         (t.t_unsettled @ List.concat_map (fun (f : found) -> f.maybe) t.found)
   in
   forget c (fun t -> t.status = Filling k && circular t);
   let mine, others =
@@ -527,22 +653,70 @@ and completed c k =
     tables as they stand. *)
 and fill c t =
   let root = goal c 0 (Form (Atom (Holds t.call))) in
-  let st0 =
-    { goals = [ root ]; s = U.empty; nodes = Ids.empty; rests = []; depth = 0 }
-  in
+  let st0 = start root in
   let run = new_run () in
   let children = resolve c run ~cap:None st0 root t.call ~positive:true in
-  let run', next = explore c ~breadth:false ~cap:None children in
+  let run', next = explore c ~unsure:true ~breadth:false ~cap:None children in
+  let add st =
+    let inst = U.apply_fact st.s t.call in
+    let key = variant inst in
+    let before = U.Keyed.find_opt t.index key in
+    let now =
+      match (before, st.unsure, st.over) with
+      | _, [], None -> Settled
+      | Some (Not_known w), (_ :: _ as why), _ -> Not_known (union w why)
+      | _, (_ :: _ as why), _ -> Not_known (union [] why)
+      | _, [], Some _ -> Leaning
+    in
+    let better =
+      match (before, now) with
+      | None, _ -> true
+      | Some Settled, _ | Some _, Leaning -> false
+      | Some (Not_known w), Not_known w' ->
+          List.exists (fun x -> not (List.mem x w)) w'
+      | Some _, _ -> true
+    in
+    if better then (
+      U.Keyed.replace t.index key now;
+      let others =
+        if before = None then t.found
+        else List.filter (fun (f : found) -> variant f.inst <> key) t.found
+      in
+      t.found <-
+        others
+        @ [
+            {
+              inst;
+              how = build st root.gid;
+              on = st.rests;
+              leans = st.over;
+              maybe = (match now with Not_known w -> w | _ -> []);
+            };
+          ];
+      c.changed := true)
+  in
+  let rec keep st =
+    let fa = U.apply_fact st.s t.call in
+    let sure = st.unsure = [] && st.over = None in
+    (* Not known only until a "not" being settled outside is: to drop it would
+       hide the circle. *)
+    let circular =
+      !(c.negating) <> []
+      && List.exists (function O.Circular _ -> true | _ -> false) st.unsure
+    in
+    if sure || circular || not (List.mem fa.pred c.deniable) then add st
+    else if List.for_all ground fa.args then (
+      if not (denied c run fa) then add st)
+    else if listed_in c { st with goals = [ root ] } <> None then
+      (* Some of these may be shown false, so each is looked at. *)
+      List.iter keep (enumerate c run st ~over:[ root ])
+    else add st
+  in
   let rec drain () =
     match next () with
     | None -> ()
     | Some st ->
-        let inst = U.apply_fact st.s t.call in
-        let key = variant inst in
-        if not (U.Keyed.mem t.index key) then (
-          U.Keyed.replace t.index key ();
-          t.found <- t.found @ [ (inst, build st root.gid, st.rests) ];
-          c.changed := true);
+        keep st;
         drain ()
   in
   drain ();
@@ -550,7 +724,10 @@ and fill c t =
   if List.exists (fun w -> not (List.mem w t.t_unsettled)) why then (
     t.t_unsettled <- union t.t_unsettled why;
     c.changed := true);
-  let used = union (O.Complete_pred t.call.pred :: run.used) run'.used in
+  let own =
+    if open_pred c t.call.pred then [] else [ O.Complete_pred t.call.pred ]
+  in
+  let used = union (own @ run.used) run'.used in
   if List.exists (fun w -> not (List.mem w t.t_used)) used then (
     t.t_used <- union t.t_used used;
     c.changed := true)
@@ -560,18 +737,23 @@ and expand c run ~cap st : state list =
   (* An open predicate is read last: where another condition fails, what is not
      known of it cannot matter (L12). *)
   let is_open g =
-    match g.kind with
-    | Form (Atom (Holds f)) -> List.mem f.pred c.m.known.open_preds
-    | _ -> false
+    match g.kind with Form (Atom (Holds f)) -> open_pred c f.pred | _ -> false
   in
   let can = List.filter (ready c st) st.goals in
   let first =
     match List.find_opt (fun g -> not (is_open g)) can with
     | Some g -> Some g
-    | None -> List.nth_opt can 0
+    | None ->
+        (* Trying the listed things that another condition waits for may rule the
+           branch out as well. *)
+        let waiting = List.filter (fun g -> not (is_open g)) st.goals in
+        if listed_in c { st with goals = waiting } <> None then None
+        else List.nth_opt can 0
   in
   match first with
-  | None -> enumerate c run st
+  | None ->
+      let waiting = List.filter (fun g -> not (is_open g)) st.goals in
+      enumerate c run st ~over:(if waiting = [] then st.goals else waiting)
   | Some g -> (
       match g.kind with
       | Form (Atom a) when List.exists (has_function c) (atom_terms a) ->
@@ -584,9 +766,28 @@ and expand c run ~cap st : state list =
           in
           [ settle st g (J_parts (List.map (fun x -> x.gid) news)) news ]
       | Form (Atom (Holds fa)) ->
-          run.used <- union run.used [ O.Complete_pred fa.pred ];
-          if c.strategy.remember then from_table c run st g fa
-          else resolve c run ~cap st g fa ~positive:true
+          let known =
+            if c.strategy.remember then from_table c run st g fa
+            else resolve c run ~cap st g fa ~positive:true
+          in
+          if open_pred c fa.pred then
+            let fa = U.apply_fact st.s fa in
+            let nameless = List.fold_left term_vars [] fa.args <> [] in
+            if
+              nameless
+              && List.mem fa.pred c.deniable
+              && listed_in c { st with goals = [ g ] } <> None
+            then
+              (* Some of these may be shown false, so each is looked at. *)
+              enumerate c run st ~over:[ g ]
+            else
+              known
+              @
+              if denied c run fa then []
+              else [ granting st g [ O.Open_pred fa.pred ] ]
+          else (
+            run.used <- union run.used [ O.Complete_pred fa.pred ];
+            known)
       | Form (Atom (Equal (a, b))) -> (
           match U.unify c.sg st.s a b with
           | Ok s -> [ settle { st with s } g J_computed [] ]
@@ -623,7 +824,17 @@ and expand c run ~cap st : state list =
           [ settle st g (J_parts [ child.gid ]) [ child ] ]
       | Form (Not f) -> (
           let f = U.apply_formula st.s f in
-          match decide c f with
+          let shown_false =
+            match f with
+            | Atom (Holds fa) when c.telling -> (
+                match told c fa ~positive:false with
+                | Told a -> Some (No a)
+                | Not_told -> None
+                | Not_yet -> Some Later
+                | Gave_up l -> Some (Undecided [ O.Search_stopped l ]))
+            | _ -> None
+          in
+          match match shown_false with Some d -> d | None -> decide c f with
           | No a ->
               [
                 settle
@@ -642,9 +853,8 @@ and expand c run ~cap st : state list =
                  does. *)
               run.used <- union run.used a.rests_on;
               []
-          | Undecided why ->
-              unsettle run why;
-              []
+          | Undecided why -> [ granting st g why ]
+          | Both dispute -> [ leaning st g dispute ]
           | Later ->
               c.pending := true;
               [])
@@ -670,9 +880,8 @@ and expand c run ~cap st : state list =
                  does. *)
               run.used <- union run.used a.rests_on;
               []
-          | Undecided why ->
-              unsettle run why;
-              []
+          | Undecided why -> [ granting st g why ]
+          | Both dispute -> [ leaning st g dispute ]
           | Later ->
               c.pending := true;
               [])
@@ -680,8 +889,7 @@ and expand c run ~cap st : state list =
           let news = List.map (fun f -> goal c g.depth (Form f)) fs in
           [ settle st g (J_parts (List.map (fun x -> x.gid) news)) news ]
       | Form (Or fs) -> List.map (branch c st g) fs
-      | Form (Implies (a, b)) ->
-          List.map (branch c st g) [ Not a; And [ a; b ] ]
+      | Form (Implies (a, b)) -> List.map (branch c st g) [ Not a; b ]
       | Form (Iff (a, b)) ->
           List.map (branch c st g) [ And [ a; b ]; And [ Not a; Not b ] ]
       | Form (Exists (b, body)) ->
@@ -690,30 +898,170 @@ and expand c run ~cap st : state list =
           [ settle st g (J_instance (x, child.gid)) [ child ] ]
       | Negated fa -> resolve c run ~cap st g fa ~positive:false)
 
+(** [g] taken for granted, though it is not known. *)
+and granting st g why =
+  let claim, holds = claim_of g.kind in
+  settle
+    { st with unsure = union st.unsure (List.map settled_names why) }
+    g
+    (J_given { claim; holds; because = Not_derivable })
+    []
+
+(** [g] taken as settled, though only by a dispute. What it is settled by is
+    never shown: the dispute is. *)
+and leaning st g dispute =
+  let claim, holds = claim_of g.kind in
+  settle
+    { st with over = either st.over (Some dispute) }
+    g
+    (J_given { claim; holds; because = Not_derivable })
+    []
+
+(** A branch that ends, once the facts it uses are checked: where the opposite
+    of one can be shown too, it leans on a dispute. [None] where that is not
+    settled. *)
+and audit c run st =
+  if c.telling || c.disputable = [] then Some st
+  else
+    let check id (n : node) kept =
+      match (kept, n.claim, n.just) with
+      | None, _, _ -> None
+      | Some _, Atom (Holds fa), (J_stated _ | J_rule _)
+        when List.mem fa.pred c.disputable -> (
+          let fa = U.apply_fact st.s fa in
+          let claim = Atom (Holds fa) in
+          let checked () =
+            c.unchecked :=
+              List.filter (fun f -> not (equal f claim)) !(c.unchecked)
+          in
+          match told c fa ~positive:(not n.holds) with
+          | Not_told ->
+              checked ();
+              kept
+          | Told _ when List.fold_left term_vars [] fa.args <> [] ->
+              unsettle run [ O.Not_checked claim ];
+              None
+          | Told a ->
+              checked ();
+              let own =
+                {
+                  O.bindings = [];
+                  derivation = build st id;
+                  rests_on = st.rests;
+                }
+              in
+              let dispute = if n.holds then (own, a) else (a, own) in
+              Option.map
+                (fun kept ->
+                  if st.over <> None then kept
+                  else { kept with over = either kept.over (Some dispute) })
+                kept
+          | Not_yet ->
+              c.pending := true;
+              if not (List.exists (equal claim) !(c.unchecked)) then
+                c.unchecked := claim :: !(c.unchecked);
+              None
+          | Gave_up l ->
+              unsettle run [ O.Search_stopped l; Not_checked claim ];
+              None)
+      | _ -> kept
+    in
+    Ids.fold check st.nodes (Some st)
+
+(** Whether something shows [fa] so. *)
+and told c (fa : fact) ~positive =
+  let pred, args = variant fa in
+  let key = ((if positive then "" else "not ") ^ pred, args) in
+  match U.Keyed.find_opt c.told key with
+  | Some (Some a) -> Told a
+  | Some None -> Not_told
+  | None -> (
+      if List.mem key !(c.being_told) then Not_told
+      else
+        let c =
+          match c.aside with
+          | Some (tables, order) ->
+              {
+                c with
+                tables;
+                order;
+                aside = None;
+                telling = true;
+                decisions = U.Keyed.create 16;
+                (* A question of its own: the "not"s being settled outside are
+                   no circle here. *)
+                negating = ref [];
+              }
+          | None -> c
+        in
+        let kind = if positive then Form (Atom (Holds fa)) else Negated fa in
+        let outer = !(c.being_told) in
+        c.being_told := key :: outer;
+        let found =
+          Fun.protect
+            ~finally:(fun () -> c.being_told := outer)
+            (fun () -> nested c (fun () -> first c kind))
+        in
+        match found with
+        | None -> Not_yet
+        | Some (Ok a) ->
+            U.Keyed.replace c.told key (Some a);
+            Told a
+        | Some (Error (O.Stopped l, _, _)) -> Gave_up l
+        | Some (Error _) ->
+            (* Inside another, a circle may have cut it short. *)
+            if outer = [] then U.Keyed.replace c.told key None;
+            Not_told)
+
+(** Whether [fa], which is not known or leans on a dispute, is all the same
+    shown false, and so false. Where that is still being looked for, it is taken
+    not to be, and [pending]. *)
+and denied c run (fa : fact) =
+  let because (a : O.answer) =
+    run.used <- union run.used a.rests_on;
+    true
+  in
+  if not (List.mem fa.pred c.deniable && List.for_all ground fa.args) then false
+  else
+    match told c fa ~positive:false with
+    | Not_told | Gave_up _ -> false
+    | Not_yet ->
+        c.pending := true;
+        false
+    | Told a when c.telling -> because a
+    | Told _ -> (
+        let key = variant fa in
+        match U.Keyed.find_opt c.denied key with
+        | Some found -> Option.fold ~none:false ~some:because found
+        | None when List.mem key !(c.being_denied) -> false
+        | None -> (
+            let outer = !(c.being_denied) in
+            c.being_denied := key :: outer;
+            match
+              Fun.protect
+                ~finally:(fun () -> c.being_denied := outer)
+                (fun () -> nested c (fun () -> first c (Negated fa)))
+            with
+            | None ->
+                c.pending := true;
+                false
+            | Some (Ok a) ->
+                U.Keyed.replace c.denied key (Some a);
+                because a
+            | Some (Error (O.Stopped _, _, _)) -> false
+            | Some (Error _) ->
+                if outer = [] && !(c.negating) = [] then
+                  U.Keyed.replace c.denied key None;
+                false))
+
 and branch c st g f =
   let child = goal c g.depth (Form f) in
   settle st g (J_parts [ child.gid ]) [ child ]
 
 (** No goal is ready: try a variable they wait on for every listed thing of its
     sort, or leave the branch unsettled. *)
-and enumerate c run st =
-  let vars =
-    List.fold_left
-      (fun acc g ->
-        let ts =
-          match g.kind with
-          | Eval (_, _, args) -> List.map (U.apply st.s) args
-          | k -> terms_of (U.apply_formula st.s (fst (claim_of k)))
-        in
-        List.fold_left term_vars acc ts)
-      [] st.goals
-  in
-  let listed (v : var) =
-    match v.sort with
-    | Named s -> List.mem_assoc s c.m.known.things
-    | Value _ -> false
-  in
-  match List.find_opt listed vars with
+and enumerate c run st ~over =
+  match listed_in c { st with goals = over } with
   | Some ({ sort = Named s; _ } as v) ->
       if List.mem s c.m.known.open_sorts then unsettle run [ O.Open_sort s ]
       else run.used <- union run.used [ O.Complete_sort s ];
@@ -731,8 +1079,9 @@ and enumerate c run st =
       | [] -> ());
       []
 
-(** The branches that end, one at a time. *)
-and explore c ~breadth ~cap (init : state list) =
+(** The branches that end, one at a time; those that are not known too if
+    [unsure]. *)
+and explore ?(unsure = false) c ~breadth ~cap (init : state list) =
   let run = new_run () in
   let stack = ref [] and queue = Queue.create () in
   let push xs =
@@ -752,7 +1101,13 @@ and explore c ~breadth ~cap (init : state list) =
   let rec next () =
     match pop () with
     | None -> None
-    | Some st when st.goals = [] -> Some st
+    | Some st when st.goals = [] && st.unsure <> [] ->
+        if unsure then Some st
+        else (
+          unsettle run st.unsure;
+          next ())
+    | Some st when st.goals = [] -> (
+        match audit c run st with None -> next () | done_ -> done_)
     | Some st ->
         tick c;
         push (expand c run ~cap st);
@@ -768,107 +1123,133 @@ and decide c f : decision =
   match List.find_opt (fun (g, _) -> equal f g) known with
   | Some (_, d) -> d
   | None ->
-      let before = !(c.fixpoints) and deadline = !(c.deadline) in
-      let completions = !(c.completions) in
-      if in_rounds c && !(c.current) <> 0 && deadline = None then
-        c.deadline := Some (!(c.steps) + !(c.effort));
       let d =
-        Fun.protect
-          ~finally:(fun () ->
-            c.deadline := deadline;
-            (* Tables that an early answer, or giving up, left part filled. *)
-            forget c (function
-              | { status = Filling k; _ } -> k > before
-              | _ -> false))
-          (fun () -> try settle_by_search c f with Out_of_effort -> Later)
+        match nested c (fun () -> settle_by_search c f) with
+        | Some d -> d
+        | None -> Later
       in
-      (* What this one read part filled may now be complete. *)
-      if !(c.completions) > completions then c.changed := true;
       (match d with
-      | Yes _ | No _ -> U.Keyed.replace c.decisions key ((f, d) :: known)
+      | Yes _ | No _ | Both _ ->
+          U.Keyed.replace c.decisions key ((f, d) :: known)
       | Undecided _ | Later -> ());
       d
 
-(** Whether a closed formula is true, false or neither, by a search of its own.
-*)
-and settle_by_search c f : decision =
-  if List.exists (equal f) !(c.negating) then Undecided [ O.Circular f ]
-  else
-    let current = !(c.current) in
-    c.current := 0;
-    c.negating := f :: !(c.negating);
+(** A search inside another, within the effort allowed where the other goes in
+    rounds; [None] if that was not enough. *)
+and nested : 'a. t -> (unit -> 'a) -> 'a option =
+ fun c fn ->
+  let before = !(c.fixpoints) and deadline = !(c.deadline) in
+  let completions = !(c.completions) in
+  if in_rounds c && !(c.current) <> 0 && deadline = None then
+    c.deadline := Some (!(c.steps) + !(c.effort));
+  let result =
     Fun.protect
       ~finally:(fun () ->
-        c.current := current;
-        c.negating := List.tl !(c.negating))
+        c.deadline := deadline;
+        (* Tables that an early answer, or giving up, left part filled. *)
+        forget c (function
+          | { status = Filling k; _ } -> k > before
+          | _ -> false))
+      (fun () -> try Some (fn ()) with Out_of_effort -> None)
+  in
+  (* What this one read part filled may now be complete. *)
+  if !(c.completions) > completions then c.changed := true;
+  result
+
+(** The first answer to a goal of its own, or how the search for it ended. *)
+and first c kind =
+  let current = !(c.current) in
+  c.current := 0;
+  Fun.protect
+    ~finally:(fun () -> c.current := current)
+    (fun () ->
+      let root = goal c 0 kind in
+      let one =
+        {
+          c with
+          strategy =
+            {
+              c.strategy with
+              limits = { c.strategy.limits with answers = Some 1 };
+            };
+        }
+      in
+      match stream one [ start root ] () with
+      | S_answer (st, _) -> Ok (answer_of st root [])
+      | S_end (e, used, disputes) -> Error (e, used, disputes))
+
+(** Whether a closed formula is true, false, both or not known, by a search of
+    its own. *)
+and settle_by_search c f : decision =
+  if List.exists (equal f) !(c.negating) then Undecided [ O.Circular f ]
+  else (
+    c.negating := f :: !(c.negating);
+    Fun.protect
+      ~finally:(fun () -> c.negating := List.tl !(c.negating))
       (fun () ->
-        let first kind =
-          let root = goal c 0 kind in
-          let init =
-            {
-              goals = [ root ];
-              s = U.empty;
-              nodes = Ids.empty;
-              rests = [];
-              depth = 0;
-            }
-          in
-          let one =
-            {
-              c with
-              strategy =
-                {
-                  c.strategy with
-                  limits = { c.strategy.limits with answers = Some 1 };
-                };
-            }
-          in
-          match stream one [ init ] () with
-          | S_answer (st, _) -> Ok (answer_of st root [])
-          | S_end (e, used) -> Error (e, used)
+        let fact =
+          match f with
+          | Atom (Holds fa) when List.for_all ground fa.args -> Some fa
+          | _ -> None
         in
-        match first (Form f) with
-        | Ok a -> Yes a
-        | Error (ending, used) -> (
-            let explicit =
-              match f with
-              | Atom (Holds fa) when ground_in U.empty (Apply ("", fa.args))
-                -> (
-                  match first (Negated fa) with
-                  | Ok a -> Some a
-                  | Error _ -> None)
-              | _ -> None
-            in
-            match (explicit, ending, f) with
-            | Some a, _, _ -> No a
-            | None, Searched_everything, Atom (Equal _ | Less _ | At_most _) ->
-                No
-                  {
-                    bindings = [];
-                    derivation =
-                      { claim = f; holds = false; because = Computed };
-                    rests_on = [];
-                  }
-            | None, Searched_everything, _ -> (
-                let read =
-                  List.filter_map
-                    (function O.Complete_pred p -> Some p | _ -> None)
-                    used
+        let disputed =
+          match fact with
+          | Some fa when (not c.telling) && List.mem fa.pred c.disputable -> (
+              match told c fa ~positive:true with
+              | Told yes -> (
+                  match told c fa ~positive:false with
+                  | Told no -> Some (Both (yes, no))
+                  | Gave_up l ->
+                      Some (Undecided [ O.Search_stopped l; Not_checked f ])
+                  | Not_yet -> Some Later
+                  | Not_told -> None)
+              | Not_yet -> Some Later
+              | Not_told | Gave_up _ -> None)
+          | _ -> None
+        in
+        match disputed with
+        | Some d -> d
+        | None -> (
+            match first c (Form f) with
+            | Ok a -> Yes a
+            | Error (ending, used, _) -> (
+                let explicit =
+                  match fact with
+                  | Some fa -> Result.to_option (first c (Negated fa))
+                  | None -> None
                 in
-                match
-                  List.find_opt (fun p -> List.mem p c.m.known.open_preds) read
-                with
-                | Some p -> Undecided [ O.Open_pred p ]
-                | None ->
-                    No
-                      {
-                        bindings = [];
-                        derivation =
-                          { claim = f; holds = false; because = Not_derivable };
-                        rests_on = used;
-                      })
-            | None, Stopped l, _ -> Undecided [ O.Search_stopped l ]
-            | None, Unsettled why, _ -> Undecided why))
+                match (explicit, ending) with
+                | Some a, _ -> No a
+                | None, Stopped l ->
+                    Undecided
+                      (O.Search_stopped l
+                      :: List.map
+                           (fun f -> O.Not_checked f)
+                           (if c.telling then [] else !(c.unchecked)))
+                | None, Unsettled why -> Undecided why
+                | None, Contradicted (yes, no) -> Both (yes, no)
+                | None, Searched_everything -> (
+                    match f with
+                    | Atom (Equal _ | Less _ | At_most _) ->
+                        No
+                          {
+                            bindings = [];
+                            derivation =
+                              { claim = f; holds = false; because = Computed };
+                            rests_on = [];
+                          }
+                    | _ ->
+                        No
+                          {
+                            bindings = [];
+                            derivation =
+                              {
+                                claim = f;
+                                holds = false;
+                                because = Not_derivable;
+                              };
+                            rests_on = used;
+                          })))))
 
 (** {1 The strategies} *)
 
@@ -885,14 +1266,18 @@ and stream c (init : state list) : unit -> sstep =
         explore c ~breadth:(order = Breadth_first) ~cap:lim.depth init
       in
       let rec step () =
-        if full () then S_end (O.Stopped Answers, run.used)
+        if full () then S_end (O.Stopped Answers, run.used, run.disputes)
         else
           match next () with
-          | exception Out_of_steps -> S_end (O.Stopped Steps, run.used)
+          | exception Out_of_steps ->
+              S_end (O.Stopped Steps, run.used, run.disputes)
+          | Some { over = Some dispute; _ } ->
+              lean run dispute;
+              step ()
           | Some st ->
               incr given;
               S_answer (st, step)
-          | None -> S_end (ending run, run.used)
+          | None -> S_end (ending run, run.used, run.disputes)
       in
       step
   | Iterative_deepening { first; step = inc } ->
@@ -902,19 +1287,23 @@ and stream c (init : state list) : unit -> sstep =
         in
         let run, next = explore c ~breadth:false ~cap:(Some cap) init in
         let rec go () =
-          if full () then S_end (O.Stopped Answers, run.used)
+          if full () then S_end (O.Stopped Answers, run.used, run.disputes)
           else
             match next () with
-            | exception Out_of_steps -> S_end (O.Stopped Steps, run.used)
+            | exception Out_of_steps ->
+                S_end (O.Stopped Steps, run.used, run.disputes)
+            | Some { over = Some dispute; _ } ->
+                lean run dispute;
+                go ()
             | Some st when st.depth <= prev -> go ()
             | Some st ->
                 incr given;
                 S_answer (st, go)
             | None ->
-                if not run.cut then S_end (ending run, run.used)
+                if not run.cut then S_end (ending run, run.used, run.disputes)
                 else if
                   match lim.depth with Some d -> cap >= d | None -> false
-                then S_end (O.Stopped Depth, run.used)
+                then S_end (O.Stopped Depth, run.used, run.disputes)
                 else iteration cap (cap + max 1 inc) ()
         in
         go ()
@@ -928,7 +1317,7 @@ and by_rounds c init full given =
   incr c.fixpoints;
   let k = !(c.fixpoints) in
   let seen = U.Keyed.create 16 in
-  let used = ref [] in
+  let used = ref [] and disputes = ref [] in
   let effort = ref 100 in
   let answer_key st =
     let start = List.hd init in
@@ -951,6 +1340,9 @@ and by_rounds c init full given =
             let rec drain acc =
               match next () with
               | None -> List.rev acc
+              | Some { over = Some dispute; _ } ->
+                  lean run dispute;
+                  drain acc
               | Some st ->
                   let key = answer_key st in
                   if U.Keyed.mem seen key then drain acc
@@ -960,6 +1352,7 @@ and by_rounds c init full given =
             in
             let fresh = drain [] in
             used := run.used;
+            disputes := run.disputes;
             (* Answers in hand come before more work. *)
             let made = !(c.changed) in
             if fresh <> [] then (fresh, None)
@@ -978,7 +1371,7 @@ and by_rounds c init full given =
                 (fresh, Some (ending run)))))
   in
   let rec give states () =
-    if full () then S_end (O.Stopped Answers, !used)
+    if full () then S_end (O.Stopped Answers, !used, !disputes)
     else
       match states with
       | st :: rest ->
@@ -986,8 +1379,8 @@ and by_rounds c init full given =
           S_answer (st, give rest)
       | [] -> (
           match round () with
-          | exception Out_of_steps -> S_end (O.Stopped Steps, !used)
-          | [], Some e -> S_end (e, !used)
+          | exception Out_of_steps -> S_end (O.Stopped Steps, !used, !disputes)
+          | [], Some e -> S_end (e, !used, !disputes)
           | fresh, _ -> give fresh ())
   in
   give []
@@ -995,6 +1388,8 @@ and by_rounds c init full given =
 and ending run =
   if run.cut then O.Stopped Depth
   else if run.unsettled <> [] then Unsettled run.unsettled
+  else if run.disputes <> [] then
+    Contradicted (fst (List.hd run.disputes), snd (List.hd run.disputes))
   else Searched_everything
 
 (** {1 Asking} *)
@@ -1002,7 +1397,7 @@ and ending run =
 let rec answers root find next () =
   match next () with
   | S_answer (st, k) -> O.Answer (answer_of st root find, answers root find k)
-  | S_end (e, _) -> O.End e
+  | S_end (e, _, _) -> O.End e
 
 (** The answers to a query, as asked for (R7). *)
 let solve ?strategy m (q : query) =
@@ -1011,44 +1406,21 @@ let solve ?strategy m (q : query) =
   | [] ->
       let c = make ?strategy m in
       let root = goal c 0 (Form q.such_that) in
-      let init =
-        {
-          goals = [ root ];
-          s = U.empty;
-          nodes = Ids.empty;
-          rests = [];
-          depth = 0;
-        }
-      in
+      let init = start root in
       Ok (answers root q.find (stream c [ init ]))
 
 (** The truth of a closed formula, by search. True with an answer; false only
-    where the search covered everything and knowledge is complete (R9). A stated
-    or derived fact that is also derived false is a contradiction. *)
+    where the search covered everything and knowledge is complete (R9). A
+    contradiction where it is both, or cannot be reached without a fact that is
+    (L15). *)
 let verdict ?strategy m f =
   match Check.closed m.Model.theory.signature ~at:"the formula" f with
   | _ :: _ as faults -> Error faults
   | [] -> (
       let c = make ?strategy m in
       match decide c f with
-      | Yes a -> (
-          match f with
-          | Atom (Holds fa) -> (
-              let root = goal c 0 (Negated fa) in
-              let init =
-                {
-                  goals = [ root ];
-                  s = U.empty;
-                  nodes = Ids.empty;
-                  rests = [];
-                  depth = 0;
-                }
-              in
-              match stream c [ init ] () with
-              | S_answer (st, _) ->
-                  Ok (O.Contradiction (a, answer_of st root []))
-              | S_end _ -> Ok (O.True a))
-          | _ -> Ok (O.True a))
+      | Yes a -> Ok (O.True a)
+      | Both (yes, no) -> Ok (O.Contradiction (yes, no))
       | No a -> Ok (O.False a)
       | Undecided why -> Ok (O.Unknown why)
       (* Only a "not" inside a search in rounds is given a limited effort. *)

@@ -628,3 +628,203 @@ let no_circle_known =
   knowing
     ~things:[ ("person", [ c "a"; c "b"; c "d" ]) ]
     [ stated "q" [ c "d" ]; stated "r" [ c "a"; c "b" ]; stated "o" [ c "a" ] ]
+
+(** {1 A fact both true and false (L15)}
+
+    Ana manages the outcome, so she may confirm it; she finishes it, so she may
+    not. Whoever may confirm can close, and so can the owner. *)
+
+let closing =
+  let p = Var (fresh "p" person) and o = Var (fresh "o" outcome) in
+  let over_outcomes name = pred name [ person; outcome ] in
+  {
+    signature =
+      {
+        sorts = [ "person"; "outcome" ];
+        funcs =
+          [ const "ana" "person"; const "ben" "person"; const "o1" "outcome" ];
+        preds =
+          List.map over_outcomes
+            [
+              "finishes"; "manages"; "owns"; "asks"; "may confirm"; "can close";
+            ];
+      };
+    rules =
+      [
+        rule "managers confirm" "may confirm" [ p; o ]
+          [ if_ "manages" [ p; o ] ];
+        may_not_confirm;
+        rule "whoever confirms closes" "can close" [ p; o ]
+          [ if_ "may confirm" [ p; o ] ];
+        rule "owners close" "can close" [ p; o ] [ if_ "owns" [ p; o ] ];
+      ];
+    constraints = [];
+  }
+
+let closing_known owners =
+  knowing
+    ~things:[ ("person", [ c "ana"; c "ben" ]); ("outcome", [ c "o1" ]) ]
+    ~open_preds:[ "asks" ]
+    ([
+       stated "finishes" [ c "ana"; c "o1" ];
+       stated "manages" [ c "ana"; c "o1" ];
+     ]
+    @ List.map (fun p -> stated "owns" [ c p; c "o1" ]) owners)
+
+let closing_questions =
+  let ana x = holds x [ c "ana"; c "o1" ] in
+  [
+    ana "may confirm";
+    Not (ana "may confirm");
+    ana "can close";
+    And [ ana "finishes"; ana "may confirm" ];
+    Or [ ana "finishes"; ana "may confirm" ];
+    Or [ ana "asks"; ana "may confirm" ];
+    Implies (ana "may confirm", ana "finishes");
+    exists "p" person (fun p -> holds "can close" [ p; c "o1" ]);
+    holds "can close" [ c "ben"; c "o1" ];
+  ]
+
+(** Shown, but whether the opposite can be shown is a search that never ends. *)
+let endless_denied =
+  let p = Var (fresh "p" person) in
+  {
+    endless with
+    rules =
+      endless.rules
+      @ [
+          rule ~positive:false "not content if always in" "content" [ p ]
+            [ if_ "always in" [ p ] ];
+        ];
+  }
+
+(** Whether [q(d)] is also false turns on a "not" that may be being settled
+    already, for the question itself: that is no circle. *)
+let denied_through_not =
+  let v n = Var (fresh n person) in
+  let x = v "x" and y = v "y" and z = v "z" in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = List.map (fun n -> const n "person") [ "a"; "b"; "d" ];
+        preds =
+          [
+            pred "q" [ person ];
+            pred "p" [ person ];
+            pred "b1" [ person ];
+            pred "r" [ person; person ];
+          ];
+      };
+    rules =
+      [
+        rule ~positive:false "r0" "q" [ z ]
+          [ no (Holds (fact "p" [ x ])); no (Holds (fact "r" [ x; x ])) ];
+        rule ~positive:false "r1" "r" [ y; y ]
+          [ if_ "q" [ z ]; if_ "b1" [ c "b" ] ];
+      ];
+    constraints = [];
+  }
+
+let denied_through_not_known =
+  knowing
+    ~things:[ ("person", [ c "a"; c "b"; c "d" ]) ]
+    [
+      stated "p" [ c "d" ];
+      stated "q" [ c "d" ];
+      stated "r" [ c "a"; c "a" ];
+      stated "r" [ c "a"; c "b" ];
+    ]
+
+(** Only [r(_, a)] can follow from something open, so [p(a)], which would need
+    [r(a, b)], is still a "no"; and that is what shows [r(a, a)] false. *)
+let unknown_in_part =
+  let v n = Var (fresh n person) in
+  let x = v "x" and y = v "y" and z = v "z" in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = List.map (fun n -> const n "person") [ "a"; "b" ];
+        preds =
+          [
+            pred "o" [ person ];
+            pred "p" [ person ];
+            pred "s" [ person ];
+            pred "r" [ person; person ];
+          ];
+      };
+    rules =
+      [
+        rule "r0" "r" [ y; c "a" ] [ if_ "o" [ z ] ];
+        rule "r2" "p" [ z ] [ if_ "r" [ z; x ]; if_ "s" [ x ] ];
+        rule ~positive:false "r3" "r" [ y; z ] [ no (Holds (fact "p" [ y ])) ];
+      ];
+    constraints = [];
+  }
+
+let unknown_in_part_known =
+  knowing
+    ~things:[ ("person", [ c "a"; c "b" ]) ]
+    ~open_preds:[ "o" ]
+    [ stated "r" [ c "a"; c "a" ]; stated "s" [ c "b" ] ]
+
+(** [q(a)] is shown false, though [q] is open: that settles [s(b)], and so shows
+    [s(a)] false as well. [t(a)] leans on [s], which is shown false only later
+    on. *)
+let shown_false_though_open =
+  let v n = Var (fresh n person) in
+  let x = v "x" and y = v "y" and z = v "z" in
+  let over_people name = pred name [ person ] in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = List.map (fun n -> const n "person") [ "a"; "b" ];
+        preds = List.map over_people [ "b0"; "e"; "q"; "s"; "t"; "u" ];
+      };
+    rules =
+      [
+        rule "r0" "t" [ z ] [ if_ "s" [ y ] ];
+        rule "r1" "s" [ z ] [ if_ "e" [ x ]; if_ "q" [ x ] ];
+        rule ~positive:false "r2" "s" [ z ]
+          [ no (Holds (fact "s" [ y ])); if_ "b0" [ z ] ];
+        rule ~positive:false "r3" "q" [ y ] [ if_ "u" [ y ] ];
+      ];
+    constraints = [];
+  }
+
+let shown_false_though_open_known =
+  knowing
+    ~things:[ ("person", [ c "a"; c "b" ]) ]
+    ~open_preds:[ "q" ]
+    [
+      stated "b0" [ c "a" ];
+      stated "e" [ c "a" ];
+      stated "u" [ c "a" ];
+      stated "s" [ c "a" ];
+    ]
+
+(** Everything [s] is false by [r1], worked out only after [q] has asked: what
+    is not known of [e] no longer matters. *)
+let shown_false_late =
+  let x = Var (fresh "x" person) and y = Var (fresh "y" person) in
+  let over_people name = pred name [ person ] in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = List.map (fun n -> const n "person") [ "a"; "b" ];
+        preds = List.map over_people [ "e"; "q"; "s"; "u" ];
+      };
+    rules =
+      [
+        rule "r0" "q" [ x ] [ if_ "s" [ y ] ];
+        rule "r1" "s" [ x ] [ if_ "e" [ x ] ];
+        rule ~positive:false "r2" "s" [ x ] [ no (Holds (fact "u" [ x ])) ];
+      ];
+    constraints = [];
+  }
+
+let shown_false_late_known =
+  knowing ~things:[ ("person", [ c "a"; c "b" ]) ] ~open_preds:[ "e" ] []

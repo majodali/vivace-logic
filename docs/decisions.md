@@ -108,3 +108,15 @@ cases; none is built until a case needs it. Each states:
 - how the checker confirms what is derived through it.
 
 It is a transformation like the others (R13, R14, L5).
+
+## L15. An answer that needs a contradicted fact is a contradiction (2026-12-30)
+
+A fact is contradicted where something shows it true and something shows it
+false. An answer that cannot be reached without one is reported as a
+contradiction, naming the fact and what shows it both ways. Where there is
+another way to the answer, the answer is given plainly. So a bad fact spoils
+only what leans on it. If whether a fact is contradicted cannot be settled
+within the limits, the answer is unknown and says so. Known elsewhere as
+four-valued logic: true, false, both, unknown. Chosen over saying nothing,
+and over a plain answer with a note, which is easily acted on unread (status
+§4.4 and §4.5).

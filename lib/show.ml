@@ -121,6 +121,11 @@ let unknown = function
   | Not_bound f ->
       Printf.sprintf "%s needs its variables bound, and nothing binds them"
         (formula f)
+  | Not_checked f ->
+      Printf.sprintf
+        "%s is shown, but whether it can be shown to be otherwise too is not \
+         settled"
+        (formula f)
   | Circular f ->
       Printf.sprintf "%s cannot be settled without settling itself first"
         (formula f)
@@ -210,7 +215,9 @@ let verdict = function
   | Outcome.True a -> "TRUE\n" ^ answer a
   | False a -> "FALSE\n" ^ answer a
   | Contradiction (yes, no) ->
-      "CONTRADICTION\n  for:\n" ^ answer ~indent:"  " yes ^ "\n  against:\n"
+      "CONTRADICTION over "
+      ^ formula yes.derivation.claim
+      ^ "\n  for:\n" ^ answer ~indent:"  " yes ^ "\n  against:\n"
       ^ answer ~indent:"  " no
   | Unknown why ->
       "UNKNOWN\n"
@@ -222,6 +229,11 @@ let ending = function
   | Unsettled why ->
       "ran to the end, with branches unsettled:\n"
       ^ String.concat "\n" (List.map (fun w -> "  " ^ unknown w) why)
+  | Contradicted (yes, _) ->
+      Printf.sprintf
+        "searched everything; more could be reached only through %s, which is \
+         both true and false"
+        (formula yes.derivation.claim)
 
 let bindings = function
   | [] -> "yes"

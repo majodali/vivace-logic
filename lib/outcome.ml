@@ -79,6 +79,9 @@ type unknown =
   | Circular of Logic.formula
       (** settling it needs it settled first: a cycle through an open
           predicate's absence *)
+  | Not_checked of Logic.formula
+      (** it is shown, but whether its opposite can be shown too is not settled
+      *)
 
 (** How a search ended. Only one that searched everything, with nothing
     unsettled, may give "false" (R9). *)
@@ -88,6 +91,9 @@ type ending =
   | Unsettled of unknown list
       (** it ran to the end, but some branches could be neither followed nor
           closed *)
+  | Contradicted of answer * answer
+      (** it searched everything, and more answers can be reached only through a
+          fact shown both true and false: this one, for example (L15) *)
 
 type answers = unit -> step
 (** Answers one at a time, as asked for; the last step says how it ended. *)
@@ -98,5 +104,7 @@ and step = Answer of answer * answers | End of ending
 type verdict =
   | True of answer
   | False of answer
-  | Contradiction of answer * answer  (** for, and against *)
+  | Contradiction of answer * answer
+      (** what shows a fact true, and what shows it false: the fact asked about,
+          or one that the answer cannot be reached without (L15) *)
   | Unknown of unknown list  (** what would have to be settled *)

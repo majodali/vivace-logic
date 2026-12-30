@@ -489,6 +489,13 @@ let answer theory known (a : O.answer) = derivation theory known a.derivation
 let verdict theory known = function
   | O.True a | False a -> answer theory known a
   | Contradiction (yes, no) ->
-      Result.bind (answer theory known yes) (fun t ->
-          Result.map (fun u -> t @ u) (answer theory known no))
+      let at = yes.derivation.claim in
+      if
+        not
+          (equal at no.derivation.claim
+          && yes.derivation.holds && not no.derivation.holds)
+      then Error { at; says = "it is not shown both true and false." }
+      else
+        Result.bind (answer theory known yes) (fun t ->
+            Result.map (fun u -> t @ u) (answer theory known no))
   | Unknown _ -> Ok []

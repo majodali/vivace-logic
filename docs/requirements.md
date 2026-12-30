@@ -124,6 +124,8 @@ What a fact `p` is worth:
 | yes | yes | contradiction, reported with both derivations |
 | no | no | false where knowledge of `p` is complete, otherwise unknown |
 
+An answer that needs a contradicted fact is a contradiction too (L15).
+
 *Proposed*, to make the last row sound:
 
 - "No" in the last row needs a search that covered everything. One
@@ -174,9 +176,19 @@ needs, enters as evaluated predicates over known values.
 5. If the limit on derived facts is reached, evaluation reads no absence as
    false anywhere. Questions do not depend on it: search works back from the
    goal (L13).
-6. Inside a rule's conditions a fact that is both true and false counts as
-   true. A contradiction is reported when it is asked about, and by
-   `Model.contradictions`.
+6. *Ruled, L15.* What can be reached only through a contradicted fact is a
+   contradiction. Five points of it were chosen in building:
+   - A fact is contradicted if it can be shown both ways at all, even where
+     one way itself leans on another contradicted fact.
+   - Beside an unknown part that could still settle the whole, a
+     contradicted part leaves the answer unknown: `asks or may confirm`,
+     with `asks` open, might yet be plainly true.
+         - What is shown false is false, also where the predicate is open or a
+     rule for it waits on something unknown.
+   - A fact whose opposite is only *not known* is not contradicted: `may
+     confirm`, stated, stays true if what would forbid it is open.
+   - An answer names one contradicted fact, the first met.
+     `Model.contradictions` gives them all.
 
 **Corrected (2026-12-29).**
 
@@ -241,11 +253,11 @@ derivations (R10) is not built.
    thing of their sort. Where the sort is not listed, the branch is
    unsettled, and the search ends `Unsettled` rather than covering
    everything.
-6. Inside a "not", a fact that is both derivable and derived false counts as
-   true, as in evaluation (§8, point 6). A closed atomic question that is both
-   is a contradiction. A contradiction inside a larger formula is not looked
-   for: search answers status §4.5 as option (b) would, and evaluation as
-   (a). The test output shows the difference.
+6. *Ruled, L15.* For each fact an answer uses, search also looks for its
+   opposite, if any rule or stated fact could show it. A query gives only
+   answers that lean on no contradicted fact, and its end says if there would
+   be more. If the search for an opposite does not end, the answer is
+   unknown, and says what was not checked.
 7. Without `remember`, each derivation of an answer is an answer, so the same
    bindings can come more than once. Iterative deepening gives each answer at
    the first depth that finds it.
