@@ -535,6 +535,12 @@ let () =
   ask m (holds "s" [ c "b" ]);
   ask m (holds "s" [ c "a" ]);
   ask (build shown_false_late shown_false_late_known) (holds "q" [ c "a" ]);
+  ask
+    (build denied_in_a_circle denied_in_a_circle_known)
+    (holds "r" [ c "b"; c "b" ]);
+  ask
+    (build circle_through_itself circle_through_itself_known)
+    (holds "s" [ c "a" ]);
   let m = build endless_denied endless_known in
   (match
      Search.verdict
@@ -544,6 +550,24 @@ let () =
    with
   | Ok v -> Printf.printf "\ncontent(a), denied?\n%s\n" (Show.verdict v)
   | Error fs -> faults fs);
+
+  section "Why not, by search";
+  let why_not m f =
+    match Search.verdict m f with
+    | Ok v ->
+        check_verdict m "search" v;
+        Printf.printf "\n%s\n%s\n" (Show.formula f) (Show.verdict v)
+    | Error fs -> faults fs
+  in
+  let m = build family family_known in
+  why_not m (holds "ancestor" [ c "d"; c "a" ]);
+  why_not m (forall "x" person (fun x -> holds "unrelated" [ c "d"; x ]));
+  why_not m
+    (exists "x" person (fun x ->
+         And [ holds "parent" [ c "d"; x ]; holds "ancestor" [ x; c "a" ] ]));
+  let m = build each_for_want_of_the_other each_for_want_of_the_other_known in
+  why_not m (holds "p" [ c "a" ]);
+  why_not m (holds "r" [ c "a" ]);
 
   section "Checking derivations";
   let m = build travel travel_known in

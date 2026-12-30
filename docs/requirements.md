@@ -169,8 +169,9 @@ needs, enters as evaluated predicates over known values.
    the result says how each does. If working that out takes more than 5,000
    steps, the result falls back to the completeness of the predicate and of
    everything its rules read, with no explanation, and the checker takes it
-   on trust. Search rests on what it read, reads open predicates last, and
-   does not explain a "no"; its list can be longer than evaluation's.
+   on trust. Search explains a "no" the same way (§9, point 4), and reads open
+   predicates last. Where several conditions fail the two can name different
+   ones, and so rest on different things.
 4. A predicate concluded where its own absence is read as false, directly
    or around a cycle, is refused, unless that predicate is marked open.
 5. If the limit on derived facts is reached, evaluation reads no absence as
@@ -247,8 +248,13 @@ derivations (R10) is not built.
    (`not for every` to `for some ... not`, `not (if a then b)` to `a and not
    b`), which holds in three-valued logic too. So a "for every" over dates is
    gone through on what its guard binds, as in evaluation (§8, point 2).
-4. A "no" rests on the completeness of the predicates the search read and
-   the sorts it went through thing by thing (L12).
+4. *Ruled, L12.* A "no" says how each rule fails, as in evaluation, and rests
+   only on that. Search itself finds only that nothing is there; the reasons
+   are worked out once the answer is settled, by `lib/ruling_out.ml`, which
+   evaluation uses too. They decide nothing, and take at most 10,000 steps an
+   answer. Where they cannot be given (a rule with a function in it, or too
+   many steps), "not derivable" stays, and rests on all that the search read.
+
 5. A condition whose variables nothing binds is tried for every listed
    thing of their sort. Where the sort is not listed, the branch is
    unsettled, and the search ends `Unsettled` rather than covering
@@ -263,7 +269,7 @@ derivations (R10) is not built.
    the first depth that finds it.
 8. Added to the results: the ending `Unsettled`, and the reasons
    `Not_bound` and `Circular`. A yes-or-no question asked of search uses
-   `Strategy.default`: depth first, remembering, at most a million steps.
+   `Strategy.default` unless told otherwise (point 2).
 
 ## 10. As built: the checker of derivations (2026-12-21)
 
@@ -281,8 +287,8 @@ derivations (R10) is not built.
   stated fact is left out, no rule that could conclude it is left out, and
   each condition named does fail. Referring back round a cycle is accepted
   only inside the explanation of the same fact, and never through a "not".
-- Taken on trust and given back: "not derivable" from search, which does not
-  explain it, and "for every" or "for some" gone through on things that are
+- Taken on trust and given back: "not derivable" where it is not explained,
+  and "for every" or "for some" gone through on things that are
   not listed (dates).
 - `test/run.ml` confirms every derivation that evaluation and search show,
   and refuses nine tampered ones.

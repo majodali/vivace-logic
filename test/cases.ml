@@ -828,3 +828,111 @@ let shown_false_late =
 
 let shown_false_late_known =
   knowing ~things:[ ("person", [ c "a"; c "b" ]) ] ~open_preds:[ "e" ] []
+
+(** [r(b, b)] is false too, by [r3], for want of [s(a)]. That [s(a)] is false
+    turns on another "not" of [r], which could be shown by [r3] in turn: what is
+    cut short inside that circle is not final outside it. *)
+let denied_in_a_circle =
+  let v n = Var (fresh n person) in
+  let x = v "x" and y = v "y" and z = v "z" in
+  let not_ p args = no (Holds (fact p args)) in
+  let one name = pred name [ person ] in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = List.map (fun n -> const n "person") [ "a"; "b"; "d" ];
+        preds = [ one "p"; one "s"; pred "r" [ person; person ] ];
+      };
+    rules =
+      [
+        rule ~positive:false "r0" "s" [ z ] [ not_ "r" [ x; y ]; if_ "p" [ y ] ];
+        rule ~positive:false "r1" "s"
+          [ c "d" ]
+          [ no (Equal (c "a", z)); if_ "s" [ x ] ];
+        rule "r2" "p" [ z ] [ not_ "s" [ x ] ];
+        rule ~positive:false "r3" "r" [ y; y ]
+          [ not_ "s" [ x ]; if_ "p" [ c "d" ] ];
+        rule "r4" "s" [ y ] [ if_ "s" [ z ]; if_ "r" [ z; x ] ];
+      ];
+    constraints = [];
+  }
+
+let denied_in_a_circle_known =
+  let a = c "a" and b = c "b" and d = c "d" in
+  knowing
+    ~things:[ ("person", [ a; b; d ]) ]
+    [
+      stated "p" [ a ];
+      stated "r" [ b; b ];
+      stated "r" [ d; b ];
+      stated "s" [ a ];
+      stated "s" [ d ];
+    ]
+
+(** [s(a)] is true by [r3], for want of [q(b)]. Whether [p(b)] is false goes
+    round a circle, but through itself alone: that is settled, and it is not. *)
+let circle_through_itself =
+  let v n = Var (fresh n person) in
+  let x = v "x" and y = v "y" and z = v "z" in
+  let not_ p args = no (Holds (fact p args)) in
+  let one name = pred name [ person ]
+  and two name = pred name [ person; person ] in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = List.map (fun n -> const n "person") [ "a"; "b"; "d" ];
+        preds =
+          [ one "b0"; two "e"; one "o"; one "p"; one "q"; two "r"; one "s" ];
+      };
+    rules =
+      [
+        rule ~positive:false "r0" "p"
+          [ c "b" ]
+          [ if_ "o" [ z ]; if_ "q" [ z ]; not_ "e" [ z; x ] ];
+        rule "r1" "p" [ z ] [ no (Equal (z, y)) ];
+        rule "r3" "s" [ x ] [ yes (Equal (x, c "a")); not_ "q" [ c "b" ] ];
+        rule ~positive:false "r4" "s" [ x ] [ if_ "r" [ y; z ] ];
+        rule "r5" "q" [ x ]
+          [ if_ "b0" [ c "b" ]; not_ "p" [ y ]; if_ "o" [ y ] ];
+      ];
+    constraints = [];
+  }
+
+let circle_through_itself_known =
+  let a = c "a" and b = c "b" and d = c "d" in
+  knowing
+    ~things:[ ("person", [ a; b; d ]) ]
+    ~open_preds:[ "o" ]
+    [
+      stated "b0" [ b ];
+      stated "p" [ a ];
+      stated "p" [ d ];
+      stated "r" [ b; d ];
+      stated "o" [ d ];
+    ]
+
+(** Each is false for want of the other: [p] by a rule, as [r] is not derivable;
+    [r] as nothing shows [p]. *)
+let each_for_want_of_the_other =
+  let x = Var (fresh "x" person) in
+  {
+    signature =
+      {
+        sorts = [ "person" ];
+        funcs = [ const "a" "person" ];
+        preds =
+          [ pred "p" [ person ]; pred "q" [ person ]; pred "r" [ person ] ];
+      };
+    rules =
+      [
+        rule ~positive:false "r0" "p" [ x ]
+          [ no (Holds (fact "r" [ x ])); if_ "q" [ x ] ];
+        rule "r1" "r" [ x ] [ if_ "p" [ x ] ];
+      ];
+    constraints = [];
+  }
+
+let each_for_want_of_the_other_known =
+  knowing ~things:[ ("person", [ c "a" ]) ] [ stated "q" [ c "a" ] ]

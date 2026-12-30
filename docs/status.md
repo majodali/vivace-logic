@@ -75,8 +75,9 @@ that further work will validate them.
 | `lib/outcome.ml` | Results: derivations (stated, by rule, worked out, not derivable, ruled out rule by rule, from parts, instance, every instance), answers with bindings and assumptions, lazy answer streams, verdicts (true, false, contradiction, unknown with reasons) |
 | `lib/check.ml` | The sort checker (R1) for signatures, theories, interpretations, closed formulas and queries |
 | `lib/model.ml` | Evaluation. Facts are worked out bottom-up, by strata, then a closed formula is evaluated to a verdict with its derivation and what it rests on |
+| `lib/ruling_out.ml` | Why something is not so, rule by rule (L12), for evaluation and search alike |
 | `lib/unify.ml` | Unification (R6): occurs check, sorts, and why it fails |
-| `lib/search.ml` | Search (R7 to R9): answers to a query one at a time, by resolution over stated facts and rules, under a strategy; tables with `remember`; `Search.verdict` |
+| `lib/search.ml` | Search (R7 to R9): answers to a query one at a time, by resolution over stated facts and rules, under a strategy; tables with `remember`; `Search.verdict`; why a "no" is one, worked out after |
 | `lib/confirm.ml` | The checker of derivations (R10), sharing no code with search or evaluation |
 | `lib/transform.ml` | Transformations (R12 to R14), each stating what it preserves: simplification, negation normal form, prenex form, Skolemization, clause form, recognizing rules |
 | `lib/show.ml` | Printing formulas, derivations, verdicts and answers for people |
@@ -134,10 +135,7 @@ the checker of derivations (R10), a summary view, and the basic
 transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
-1. **Search says why a "no" is one**, rule by rule, as evaluation does (L12).
-   Also: read a goal with few answers before one with many, so that an empty
-   one ends a branch at once.
-2. **Property tests.** Random formulas and rule sets: evaluation kept by
+1. **Property tests.** Random formulas and rule sets: evaluation kept by
    simplification and negation normal form; search and evaluation agreeing;
    every derivation confirmed by the checker; nothing decided changed by
    filling in an open predicate, by adding facts it does not rest on, or by
@@ -146,11 +144,13 @@ and what was chosen; all of it is open to correction.
    mended then, some of them once in ten thousand rule sets: they are worth
    running at length after any change to evaluation or search. They need a generator: QCheck would be the first dependency
    beyond OCaml and dune, so it is a maintainer's call.
-3. **A written notation** (R3), with the round-trip property test. The
+2. **A written notation** (R3), with the round-trip property test. The
    notation is the maintainer's to rule on; options would come first.
-4. **Meta-rules** (L14), the first when a case needs it.
-5. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
+3. **Meta-rules** (L14), the first when a case needs it.
+4. **Vivace's waiting cases** (§1): state F62, F15, H7 and F21 over a
    realistic interpretation, as acceptance cases.
+5. **Search order.** Read a goal with few answers before one with many, so that
+   an empty one ends a branch at once.
 6. Later: a general prover for full first-order formulas, arithmetic,
    external solvers, rewrite rules as models (waits on
    `vivace-transformations`, L5).

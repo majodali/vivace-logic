@@ -138,6 +138,8 @@ type t = {
 type told =
   | Told of O.answer
   | Not_told
+  | In_circle
+      (** it depends on another being looked for, which this is part of *)
   | Not_yet  (** the effort allowed for now was not enough *)
   | Gave_up of O.limit
 
@@ -234,6 +236,48 @@ let make ?(strategy = Strategy.default) (m : Model.t) =
 
 (** Whether tables are filled a round at a time, answers coming out between. *)
 let in_rounds c = c.strategy.remember && c.strategy.order = Breadth_first
+
+let is_circular = function O.Circular _ -> true | _ -> false
+
+(** Whether something goes round a circle through what is being settled outside:
+    a "not", or one of [outer]. Through itself alone, it is settled: nothing
+    follows from a circle. *)
+let circles_outside c (outer : (string * term list) list) why =
+  let through = function
+    | O.Circular f -> (
+        List.exists (equal f) !(c.negating)
+        ||
+        match f with
+        | Atom (Holds fa) ->
+            let pred, args = U.variant fa in
+            List.exists
+              (fun (p, xs) -> xs = args && (p = pred || p = "not " ^ pred))
+              outer
+        | _ -> false)
+    | _ -> false
+  in
+  List.exists through why
+
+(** Whether what is found now is part of settling something else, so that a
+    circle may be one only inside it. *)
+let inside_another c =
+  !(c.negating) <> [] || !(c.being_told) <> [] || !(c.being_denied) <> []
+
+let finding_told c =
+  match c.aside with
+  | Some (tables, order) ->
+      {
+        c with
+        tables;
+        order;
+        aside = None;
+        telling = true;
+        decisions = U.Keyed.create 16;
+        (* A question of its own: the "not"s being settled outside are no circle
+           here. *)
+        negating = ref [];
+      }
+  | None -> c
 
 let start root =
   {
@@ -636,9 +680,8 @@ and forget c drop =
     through the "not"s being settled is so only inside them, and is not kept. *)
 and completed c k =
   let circular t =
-    !(c.negating) <> []
-    && List.exists
-         (function O.Circular _ -> true | _ -> false)
+    inside_another c
+    && List.exists is_circular
          (t.t_unsettled @ List.concat_map (fun (f : found) -> f.maybe) t.found)
   in
   forget c (fun t -> t.status = Filling k && circular t);
@@ -700,13 +743,12 @@ and fill c t =
     let sure = st.unsure = [] && st.over = None in
     (* Not known only until a "not" being settled outside is: to drop it would
        hide the circle. *)
-    let circular =
-      !(c.negating) <> []
-      && List.exists (function O.Circular _ -> true | _ -> false) st.unsure
-    in
+    let circular = inside_another c && List.exists is_circular st.unsure in
     if sure || circular || not (List.mem fa.pred c.deniable) then add st
-    else if List.for_all ground fa.args then (
-      if not (denied c run fa) then add st)
+    else if List.for_all ground fa.args then
+      match denied c run fa with
+      | Ok () -> ()
+      | Error why -> add { st with unsure = union st.unsure why }
     else if listed_in c { st with goals = [ root ] } <> None then
       (* Some of these may be shown false, so each is looked at. *)
       List.iter keep (enumerate c run st ~over:[ root ])
@@ -783,8 +825,9 @@ and expand c run ~cap st : state list =
             else
               known
               @
-              if denied c run fa then []
-              else [ granting st g [ O.Open_pred fa.pred ] ]
+              match denied c run fa with
+              | Ok () -> []
+              | Error why -> [ granting st g (O.Open_pred fa.pred :: why) ]
           else (
             run.used <- union run.used [ O.Complete_pred fa.pred ];
             known)
@@ -830,6 +873,10 @@ and expand c run ~cap st : state list =
                 match told c fa ~positive:false with
                 | Told a -> Some (No a)
                 | Not_told -> None
+                | In_circle -> (
+                    match decide c f with
+                    | (No _ | Later) as d -> Some d
+                    | _ -> Some (Undecided [ O.Circular f ]))
                 | Not_yet -> Some Later
                 | Gave_up l -> Some (Undecided [ O.Search_stopped l ]))
             | _ -> None
@@ -935,7 +982,7 @@ and audit c run st =
               List.filter (fun f -> not (equal f claim)) !(c.unchecked)
           in
           match told c fa ~positive:(not n.holds) with
-          | Not_told ->
+          | Not_told | In_circle ->
               checked ();
               kept
           | Told _ when List.fold_left term_vars [] fa.args <> [] ->
@@ -976,24 +1023,9 @@ and told c (fa : fact) ~positive =
   | Some (Some a) -> Told a
   | Some None -> Not_told
   | None -> (
-      if List.mem key !(c.being_told) then Not_told
+      if List.mem key !(c.being_told) then In_circle
       else
-        let c =
-          match c.aside with
-          | Some (tables, order) ->
-              {
-                c with
-                tables;
-                order;
-                aside = None;
-                telling = true;
-                decisions = U.Keyed.create 16;
-                (* A question of its own: the "not"s being settled outside are
-                   no circle here. *)
-                negating = ref [];
-              }
-          | None -> c
-        in
+        let c = finding_told c in
         let kind = if positive then Form (Atom (Holds fa)) else Negated fa in
         let outer = !(c.being_told) in
         c.being_told := key :: outer;
@@ -1008,32 +1040,40 @@ and told c (fa : fact) ~positive =
             U.Keyed.replace c.told key (Some a);
             Told a
         | Some (Error (O.Stopped l, _, _)) -> Gave_up l
+        | Some (Error (O.Unsettled why, _, _)) when circles_outside c outer why
+          ->
+            In_circle
         | Some (Error _) ->
-            (* Inside another, a circle may have cut it short. *)
-            if outer = [] then U.Keyed.replace c.told key None;
+            U.Keyed.replace c.told key None;
             Not_told)
 
 (** Whether [fa], which is not known or leans on a dispute, is all the same
-    shown false, and so false. Where that is still being looked for, it is taken
-    not to be, and [pending]. *)
+    shown false, and so false. [Error] with what else makes it not known if not:
+    that it depends on another being looked for. Where it is still being looked
+    for, it is taken not to be, and [pending]. *)
 and denied c run (fa : fact) =
   let because (a : O.answer) =
     run.used <- union run.used a.rests_on;
-    true
+    Ok ()
   in
-  if not (List.mem fa.pred c.deniable && List.for_all ground fa.args) then false
+  let later () =
+    c.pending := true;
+    Error []
+  in
+  let circle = Error [ O.Circular (Atom (Holds fa)) ] in
+  if not (List.mem fa.pred c.deniable && List.for_all ground fa.args) then
+    Error []
   else
     match told c fa ~positive:false with
-    | Not_told | Gave_up _ -> false
-    | Not_yet ->
-        c.pending := true;
-        false
+    | Not_told | Gave_up _ -> Error []
+    | In_circle -> circle
+    | Not_yet -> later ()
     | Told a when c.telling -> because a
     | Told _ -> (
         let key = variant fa in
         match U.Keyed.find_opt c.denied key with
-        | Some found -> Option.fold ~none:false ~some:because found
-        | None when List.mem key !(c.being_denied) -> false
+        | Some found -> Option.fold ~none:(Error []) ~some:because found
+        | None when List.mem key !(c.being_denied) -> circle
         | None -> (
             let outer = !(c.being_denied) in
             c.being_denied := key :: outer;
@@ -1042,17 +1082,17 @@ and denied c run (fa : fact) =
                 ~finally:(fun () -> c.being_denied := outer)
                 (fun () -> nested c (fun () -> first c (Negated fa)))
             with
-            | None ->
-                c.pending := true;
-                false
+            | None -> later ()
             | Some (Ok a) ->
                 U.Keyed.replace c.denied key (Some a);
                 because a
-            | Some (Error (O.Stopped _, _, _)) -> false
+            | Some (Error (O.Stopped _, _, _)) -> Error []
+            | Some (Error (O.Unsettled why, _, _))
+              when circles_outside c outer why ->
+                circle
             | Some (Error _) ->
-                if outer = [] && !(c.negating) = [] then
-                  U.Keyed.replace c.denied key None;
-                false))
+                U.Keyed.replace c.denied key None;
+                Error []))
 
 and branch c st g f =
   let child = goal c g.depth (Form f) in
@@ -1202,9 +1242,9 @@ and settle_by_search c f : decision =
                   | Gave_up l ->
                       Some (Undecided [ O.Search_stopped l; Not_checked f ])
                   | Not_yet -> Some Later
-                  | Not_told -> None)
+                  | Not_told | In_circle -> None)
               | Not_yet -> Some Later
-              | Not_told | Gave_up _ -> None)
+              | Not_told | In_circle | Gave_up _ -> None)
           | _ -> None
         in
         match disputed with
@@ -1392,11 +1432,327 @@ and ending run =
     Contradicted (fst (List.hd run.disputes), snd (List.hd run.disputes))
   else Searched_everything
 
+(** {1 Saying why not (L12)}
+
+    A search that finds nothing says only that. Why is worked out once the
+    answer is settled, by a search of its own from what is not so: each rule is
+    ruled out as evaluation does it ({!Ruling_out}), reading the tables in place
+    of the facts derived. It decides nothing. Where it cannot say, or would take
+    too long, "not derivable" stays, and rests on all that the search read. *)
+
+(** Steps that explaining one answer may take. *)
+let most_explaining = 10_000
+
+type explainer = {
+  c : t;
+  source : Ruling_out.source;
+  mutable partial : bool;  (** something was left unexplained *)
+  mutable within : fact list;
+      (** facts shown false by a rule, being explained *)
+}
+
+exception Unexplained
+
+(** [f] with its own [partial], and what it rests on: also [rests], all that was
+    read, if something in it is left unexplained. *)
+let apart e rests f =
+  let outer = e.partial in
+  e.partial <- false;
+  Fun.protect
+    ~finally:(fun () -> e.partial <- outer)
+    (fun () ->
+      let d, r = f () in
+      (d, if e.partial then union rests r else r))
+
+let rec explain_answer e (a : O.answer) =
+  apart e a.rests_on (fun () -> explain e a.derivation)
+
+(** A derivation with each "not derivable" in it explained. *)
+and explain e (d : O.derivation) : O.derivation * O.assumption list =
+  let all ds =
+    let ds = List.map (explain e) ds in
+    (List.map fst ds, List.fold_left (fun a (_, r) -> union a r) [] ds)
+  in
+  let as_it_is () =
+    e.partial <- true;
+    (d, [])
+  in
+  match (d.because, d.claim) with
+  | (Stated _ | Computed), _ -> (d, [])
+  | By_rule r, _ ->
+      let conditions, rests = all r.conditions in
+      ({ d with because = By_rule { r with conditions } }, rests)
+  | From_parts [ { because = Not_derivable; _ } ], Forall (b, body) when d.holds
+    -> (
+      try every_instance e d.claim b body ~holds:true
+      with Unexplained -> as_it_is ())
+  | From_parts ds, _ ->
+      let ds, rests = all ds in
+      ({ d with because = From_parts ds }, rests)
+  | Instance (x, d'), _ ->
+      let d', rests = explain e d' in
+      ({ d with because = Instance (x, d') }, rests)
+  | Not_derivable, f -> ( try why_false e f with Unexplained -> as_it_is ())
+  | (Ruled_out _ | Every_instance _), _ -> as_it_is ()
+
+(** The truth of a part, and why. *)
+and value e f =
+  let shown (a : O.answer) =
+    let d, rests = explain_answer e a in
+    (a.derivation.holds, d, rests)
+  in
+  match decide e.c f with
+  | Yes a -> shown a
+  | No a ->
+      (* Explained as a part of its own, or not at all. *)
+      shown a
+  | Both _ | Undecided _ | Later -> raise Unexplained
+
+and valued e f holds =
+  let h, d, rests = value e f in
+  if h = holds then (d, rests) else raise Unexplained
+
+(** Why a closed formula is false that nothing shows true. *)
+and why_false e f : O.derivation * O.assumption list =
+  let because reason rests =
+    ({ O.claim = f; holds = false; because = reason }, rests)
+  in
+  let every parts =
+    because
+      (From_parts (List.map fst parts))
+      (List.fold_left (fun a (_, r) -> union a r) [] parts)
+  in
+  match f with
+  | Atom (Holds fa) -> (
+      if e.source.instances fa <> Some [] then raise Unexplained;
+      match Ruling_out.absent e.source fa with
+      | Some (a, rests) -> because (Ruled_out a) rests
+      | None -> raise Unexplained)
+  | Atom _ -> because Computed []
+  | Not g -> every [ valued e g true ]
+  | And gs -> (
+      let fails g =
+        match decide e.c g with No a -> Some (explain_answer e a) | _ -> None
+      in
+      match List.find_map fails gs with
+      | Some part -> every [ part ]
+      | None -> raise Unexplained)
+  | Or gs -> every (List.map (fun g -> valued e g false) gs)
+  | Implies (a, b) -> every [ valued e a true; valued e b false ]
+  | Iff (a, b) ->
+      let ha, da, ra = value e a in
+      let hb, db, rb = value e b in
+      if ha = hb then raise Unexplained else every [ (da, ra); (db, rb) ]
+  | Exists (b, body) -> every_instance e f b body ~holds:false
+  | Forall (b, body) -> (
+      (* The counterexample, and why the body is false of it. *)
+      match decide e.c (Exists (b, Not body)) with
+      | Yes { derivation = { because = Instance (x, _); _ }; _ } ->
+          (* A variable left in it stands for anything. *)
+          let any (v : var) =
+            match Model.some_thing e.c.m v.sort with
+            | Some t -> (v, t)
+            | None -> raise Unexplained
+          in
+          let x = substitute_term (List.map any (term_vars [] x)) x in
+          let d, rests = valued e (instantiate x body) false in
+          because (Instance (x, d)) rests
+      | _ -> raise Unexplained)
+
+(** "For every" true, or "for some" false: gone through, over the things listed,
+    or those that could make it otherwise (L11). *)
+and every_instance e claim b body ~holds =
+  let xs, rests =
+    match (e.source.listed b.ranges_over, b.ranges_over) with
+    | Some xs, Named s -> (xs, [ O.Complete_sort s ])
+    | _ when Model.is_closed body -> (
+        match Model.some_thing e.c.m b.ranges_over with
+        | Some x -> ([ x ], [])
+        | None -> raise Unexplained)
+    | _, Named s when List.mem_assoc s e.c.m.known.things -> raise Unexplained
+    | _ -> (
+        let v = fresh b.hint b.ranges_over in
+        match could_be e v (instantiate (Var v) body) (not holds) with
+        | Some (xs, rests) -> (List.sort_uniq compare xs, rests)
+        | None -> raise Unexplained)
+  in
+  let cases =
+    List.map
+      (fun x ->
+        let d, r = valued e (instantiate x body) holds in
+        (x, d, r))
+      xs
+  in
+  ( {
+      O.claim;
+      holds;
+      because = Every_instance (List.map (fun (x, d, _) -> (x, d)) cases);
+    },
+    List.fold_left (fun a (_, _, r) -> union a r) rests cases )
+
+(** The only things [v] could be for [f] to be [truth], if something in [f]
+    bounds it, and what that rests on. *)
+and could_be e v f truth =
+  let one_of fs truth = List.find_map (fun g -> could_be e v g truth) fs in
+  let any_of parts =
+    List.fold_left
+      (fun acc part ->
+        match (acc, part) with
+        | Some (xs, r), Some (ys, r') -> Some (xs @ ys, union r r')
+        | _ -> None)
+      (Some ([], []))
+      parts
+  in
+  let open_up b g = instantiate (Var (fresh b.hint b.ranges_over)) g in
+  match (f, truth) with
+  | Atom (Holds fa), true
+    when List.exists
+           (fun (w : var) -> w.id = v.id)
+           (List.fold_left term_vars [] fa.args) -> (
+      match (e.source.instances fa, Ruling_out.absent e.source fa) with
+      | Some known, Some (_, rests) ->
+          let of_one (k : fact) =
+            match U.unify_all e.c.sg U.empty fa.args k.args with
+            | Ok s -> U.apply s (Var v)
+            | Error _ -> raise Unexplained
+          in
+          let xs = List.map of_one known in
+          if List.for_all ground xs then Some (xs, rests) else None
+      | _ -> None)
+  | Atom (Equal (Var w, t)), true when w.id = v.id && ground t ->
+      Some ([ t ], [])
+  | Atom (Equal (t, Var w)), true when w.id = v.id && ground t ->
+      Some ([ t ], [])
+  | Atom _, _ -> None
+  | Not g, _ -> could_be e v g (not truth)
+  | And gs, true | Or gs, false -> one_of gs truth
+  | And gs, false | Or gs, true ->
+      any_of (List.map (fun g -> could_be e v g truth) gs)
+  | Implies (a, b), true -> any_of [ could_be e v a false; could_be e v b true ]
+  | Implies (a, b), false -> (
+      match could_be e v a true with
+      | None -> could_be e v b false
+      | found -> found)
+  | Iff (a, b), true ->
+      could_be e v (Or [ And [ a; b ]; And [ Not a; Not b ] ]) true
+  | Iff (a, b), false ->
+      could_be e v (Or [ And [ a; Not b ]; And [ Not a; b ] ]) true
+  | (Exists (b, g) | Forall (b, g)), _ -> could_be e v (open_up b g) truth
+
+let explainer c : explainer =
+  let rec e =
+    lazy { c; source = Lazy.force source; partial = false; within = [] }
+  and source =
+    lazy
+      (let model = Model.source c.m in
+       {
+         model with
+         readable = (fun p -> not (open_pred c p));
+         state = Ruling_out.fresh_state ();
+         instances =
+           (fun fa ->
+             let t = complete c fa in
+             let known =
+               List.map (fun (f : found) -> f.inst) t.found
+               |> List.sort_uniq compare
+             in
+             if
+               t.t_unsettled <> []
+               || List.exists
+                    (fun (f : fact) -> not (List.for_all ground f.args))
+                    known
+             then None
+             else Some known);
+         why_false = (fun f -> condition_false (Lazy.force e) f);
+       })
+  and condition_false e f =
+    tick c;
+    (* What shows a condition false is explained by itself: it may refer back
+       only from one fact ruled out to another. *)
+    let by_itself fn =
+      let st = e.source.state in
+      let path = st.path and assumed = st.assumed in
+      st.path <- [];
+      let result = fn () in
+      st.path <- path;
+      st.assumed <- assumed;
+      result
+    in
+    let absent fa =
+      if e.source.instances fa <> Some [] then None
+      else
+        Option.map
+          (fun (a, rests) ->
+            ({ O.claim = f; holds = false; because = O.Ruled_out a }, rests))
+          (Ruling_out.absent e.source fa)
+    in
+    let shown_false fa =
+      match told c fa ~positive:false with
+      | Told a when c.telling -> Some a
+      | Told _ -> (
+          match decide c f with
+          | No ({ derivation = { because = By_rule _ | Stated _; _ }; _ } as a)
+            ->
+              Some a
+          | _ -> None)
+      | _ -> None
+    in
+    match f with
+    | Atom (Holds fa)
+      when List.mem fa.pred c.deniable && not (List.mem fa e.within) -> (
+        match by_itself (fun () -> shown_false fa) with
+        | Some a ->
+            (* Met again inside, only that nothing shows it true will do. *)
+            let within = e.within in
+            e.within <- fa :: within;
+            let found = by_itself (fun () -> explain_answer e a) in
+            e.within <- within;
+            Some found
+        | None -> absent fa)
+    | Atom (Holds fa) -> absent fa
+    | _ ->
+        by_itself (fun () ->
+            match decide c f with
+            | No a -> Some (explain_answer e a)
+            | _ -> None)
+  in
+  Lazy.force e
+
+(** Explains the answers of one question, as they come. *)
+let explaining (m : Model.t) =
+  let fresh_ones () =
+    let limits = { Strategy.no_limits with steps = Some most_explaining } in
+    let c = make ~strategy:{ order = Depth_first; remember = true; limits } m in
+    (explainer c, lazy (explainer (finding_told c)))
+  in
+  let ready = lazy (fresh_ones ()) and given_up = ref false in
+  let rec unexplained (d : O.derivation) =
+    match d.because with
+    | Not_derivable -> true
+    | By_rule { conditions = ds; _ } | From_parts ds ->
+        List.exists unexplained ds
+    | Instance (_, d) -> unexplained d
+    | _ -> false
+  in
+  fun ?(told = false) (a : O.answer) ->
+    if !given_up || not (unexplained a.derivation) then a
+    else
+      let clean, telling = Lazy.force ready in
+      let e = if told then Lazy.force telling else clean in
+      e.c.steps := 0;
+      match explain_answer e a with
+      | derivation, rests_on -> { a with derivation; rests_on }
+      | exception (Out_of_steps | Stack_overflow) ->
+          given_up := true;
+          a
+
 (** {1 Asking} *)
 
-let rec answers root find next () =
+let rec answers explained root find next () =
   match next () with
-  | S_answer (st, k) -> O.Answer (answer_of st root find, answers root find k)
+  | S_answer (st, k) ->
+      O.Answer
+        (explained (answer_of st root find), answers explained root find k)
   | S_end (e, _, _) -> O.End e
 
 (** The answers to a query, as asked for (R7). *)
@@ -1407,7 +1763,8 @@ let solve ?strategy m (q : query) =
       let c = make ?strategy m in
       let root = goal c 0 (Form q.such_that) in
       let init = start root in
-      Ok (answers root q.find (stream c [ init ]))
+      let explained = explaining m in
+      Ok (answers (fun a -> explained a) root q.find (stream c [ init ]))
 
 (** The truth of a closed formula, by search. True with an answer; false only
     where the search covered everything and knowledge is complete (R9). A
@@ -1418,10 +1775,13 @@ let verdict ?strategy m f =
   | _ :: _ as faults -> Error faults
   | [] -> (
       let c = make ?strategy m in
+      let explained = explaining m in
       match decide c f with
-      | Yes a -> Ok (O.True a)
-      | Both (yes, no) -> Ok (O.Contradiction (yes, no))
-      | No a -> Ok (O.False a)
+      | Yes a -> Ok (O.True (explained a))
+      | Both (yes, no) ->
+          Ok
+            (O.Contradiction (explained ~told:true yes, explained ~told:true no))
+      | No a -> Ok (O.False (explained a))
       | Undecided why -> Ok (O.Unknown why)
       (* Only a "not" inside a search in rounds is given a limited effort. *)
       | Later -> Ok (O.Unknown [ Search_stopped Steps ]))
