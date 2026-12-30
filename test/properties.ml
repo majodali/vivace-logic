@@ -253,7 +253,11 @@ let ways things f =
     | And gs -> if wanted then all wanted gs else any wanted gs
     | Or gs -> if wanted then any wanted gs else all wanted gs
     | Implies (a, b) -> go wanted (Or [ Not a; b ])
-    | Iff (a, b) -> go wanted (Or [ And [ a; b ]; And [ Not a; Not b ] ])
+    | Iff (a, b) ->
+        (* Not by way of "or" when it is denied: that would add a way in which
+           one side is both true and false, whatever the other is. *)
+        let b, not_b = if wanted then (b, Not b) else (Not b, b) in
+        go true (Or [ And [ a; b ]; And [ Not a; not_b ] ])
     | Forall (b, g) -> go wanted (And (each b g))
     | Exists (b, g) -> go wanted (Or (each b g))
   and each b g =

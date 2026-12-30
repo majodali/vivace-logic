@@ -761,6 +761,7 @@ let () =
 
   section "\"For every\" in a rule's conditions (L21)";
   answer "texts/every.logic";
+  answer "texts/open_facts.logic";
   List.iter
     (fun name ->
       let parts = read (file ("texts/" ^ name)) in
@@ -768,7 +769,7 @@ let () =
         (if List.equal Notation.same parts (read (Notation.write parts)) then
            "read back the same"
          else "NOT read back the same"))
-    [ "every.logic"; "circular_conditions.logic" ];
+    [ "every.logic"; "open_facts.logic"; "circular_conditions.logic" ];
   let m =
     match read (file "texts/every.logic") with
     | Theory { theory; _ } :: Known { known; _ } :: _ -> build theory known

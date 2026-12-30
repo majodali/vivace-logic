@@ -1,0 +1,70 @@
+# Found by the random properties, where a fact that is open is shown false, or
+# makes no difference. Evaluation used to give "unknown" or miss what follows.
+
+# "keen" is open, but nobody is. That is worked out only after whether ana is
+# with dan has been read, which must then be read again.
+theory late
+sorts: person
+constants:
+  person: ana, dan
+facts:
+  asks(person)
+  keen(person)
+  with(person, person)
+rules:
+  for any person x, y:
+    nobody is: not keen(x)
+    not alone: not asks(x) if not with(x, dan)
+    the keen are: with(x, y) if keen(y)
+
+known for late
+things:
+  person: ana, dan
+stated:
+  asks(ana)
+open:
+  keen
+ask: asks(ana)
+
+# The same, by way of a "for some".
+theory late some
+sorts: person
+constants:
+  person: ana, dan
+facts:
+  keen(person)
+  noisy(person)
+rules:
+  for any person x:
+    nobody is: not keen(x)
+    dan is: noisy(dan) if (for some person v: keen(v))
+
+known for late some
+things:
+  person: ana, dan
+open:
+  keen
+ask: noisy(dan)
+
+# Each waits on the other, and neither starts, whoever is keen.
+theory waiting
+sorts: person
+constants:
+  person: ana
+facts:
+  goes(person)
+  packs(person)
+  with(person, person)
+  keen(person)
+rules:
+  for any person x, y, z:
+    goes if one packs: goes(y) if (for some person v: packs(v) and with(z, v))
+    packs if one goes: packs(x) if goes(z)
+    packs if keen: packs(z) if goes(z) and keen(y)
+
+known for waiting
+things:
+  person: ana
+open:
+  keen
+ask: goes(ana)

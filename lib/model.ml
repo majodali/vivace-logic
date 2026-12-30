@@ -1186,8 +1186,8 @@ let forget_unsure m =
 
 (** Saturates every component. A fact may be shown false only after others were
     left not known, or leaning on a dispute, because of it: then once more,
-    knowing it. A "for every" in a rule reads facts that are not known without
-    their being noted as such, so there any fact newly shown false will do. *)
+    knowing it. Not all that was read as not known is noted as such, so where
+    there may be any such thing, any fact newly shown false will do. *)
 let rec saturate_all m =
   let before = U.Keyed.length m.neg in
   List.iter (saturate m) m.strata;
@@ -1196,14 +1196,9 @@ let rec saturate_all m =
   in
   let unnoted () =
     U.Keyed.length m.neg > before
-    && U.Keyed.length m.unk + U.Keyed.length m.leaning > 0
-    && List.exists
-         (fun (r : rule) ->
-           List.exists
-             (fun (c : condition) ->
-               match c.test with Atom _ -> false | _ -> true)
-             r.given)
-         m.theory.rules
+    && (m.known.open_preds <> []
+       || Hashtbl.length m.unreadable > 0
+       || U.Keyed.length m.unk + U.Keyed.length m.leaning > 0)
   in
   if (not m.stopped) && (late m.unk || late m.leaning || unnoted ()) then (
     forget_unsure m;

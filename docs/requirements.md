@@ -507,4 +507,7 @@ that asked for it.
 - Evaluation decides that nothing can show a fact apart from saying why. It
   said "unknown" where an open predicate stood in a rule and the reasons took
   too long.
+- What evaluation read while an open fact still looked unknown, it reads again
+  once that fact is shown false. It could miss a contradiction. This was so
+  before L21, with no "for every" in the rules (`test/texts/open_facts.logic`).
 - A fault in a formula names a bound variable by its name, not as `?0`.

@@ -1389,7 +1389,49 @@ UNKNOWN
   clear(ana) is shown, but whether it can be shown to be otherwise too is not settled
 search agrees
 
+asks(ana)
+CONTRADICTION over asks(ana)
+  for:
+    true: asks(ana) (stated)
+  against:
+    false: asks(ana) (by rule "not alone", with x = ana)
+      true: not with(ana, dan)
+        false: with(ana, dan) (not derivable)
+          not by rule "the keen are": a condition fails
+            false: keen(dan) (by rule "nobody is", with x = dan)
+    resting on: every true "with" is known
+search agrees
+
+noisy(dan)
+FALSE
+  false: noisy(dan) (not derivable)
+    not by rule "dan is": a condition fails
+      false: for some person v: keen(v) (so for each of ana, dan)
+        false: keen(ana) (by rule "nobody is", with x = ana)
+        false: keen(dan) (by rule "nobody is", with x = dan)
+  resting on: every true "noisy" is known; every person is listed
+search agrees
+
+goes(ana)
+FALSE
+  false: goes(ana) (not derivable)
+    not by rule "goes if one packs", given z = ana: a condition fails
+      false: for some person v: packs(v) and with(ana, v) (so for each of ana)
+        false: packs(ana) and with(ana, ana)
+          false: packs(ana) (not derivable)
+            not by rule "packs if one goes": there is no goes(z)
+              not by rule "goes if one packs", given y = ana and z = ana: a condition fails
+                false: for some person v: packs(v) and with(ana, v) (so for each of ana)
+                  false: packs(ana) and with(ana, ana)
+                    false: packs(ana) (not derivable)
+            not by rule "packs if keen": a condition fails
+              false: goes(ana) (not derivable)
+  resting on: every true "goes" is known; every true "packs" is known; every person is listed
+search agrees
+
 every.logic: read back the same
+
+open_facts.logic: read back the same
 
 circular_conditions.logic: read back the same
 
@@ -1412,4 +1454,4 @@ fault: the value of north: "north" is a constructor: it builds a thing of its ow
 dug(b)
 fault: the formula: b is free: a formula here says what it is about.
 
-derivations confirmed by the checker: 361, with 32 steps taken on trust
+derivations confirmed by the checker: 367, with 32 steps taken on trust
