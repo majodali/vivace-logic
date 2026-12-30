@@ -1,0 +1,10 @@
+theory idling
+sorts: person
+constants:
+  person: ana
+facts:
+  idle(person)
+rules:
+  for any person p:
+    one idles: idle(p) if not (for some person q: idle(q))
+ask: idle(ana)

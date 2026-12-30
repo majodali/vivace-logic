@@ -142,6 +142,10 @@ What cannot be read, or used:
   texts/circular.logic: rule "contrary": "contrary" is concluded where "contrary" itself is not derivable. What is not derived cannot be read as false while it is still being worked out. Mark "contrary" open, or break the cycle.
   [2]
 
+  $ vivace-logic texts/circular_conditions.logic
+  texts/circular_conditions.logic: rule "one idles": "idle" is concluded where "idle" itself is not derivable. What is not derived cannot be read as false while it is still being worked out. Mark "idle" open, or break the cycle.
+  [2]
+
   $ vivace-logic texts/family_known.logic
   texts/family_known.logic:1: there is no theory family above, or given.
   [2]
@@ -266,25 +270,18 @@ That it is open, stated by hand (F21):
     TRUE
       true: garden open() (by rule "the garden is open")
         true: water connected() (stated: Ben, 2027-04-05)
-        true: not some bed waits()
-          false: some bed waits() (not derivable)
-            not by rule "a bed waits", given b = North Bed: a condition fails
-              false: not ready(North Bed)
-                true: ready(North Bed) (by rule "a bed is ready", with b = North Bed)
-                  true: dug over(North Bed) (stated: Ana, 2027-03-05)
-                  true: sown(North Bed) (by rule "sown on a day", with b = North Bed, d = 2027-03-20)
-                    true: sown on(North Bed, 2027-03-20) (stated: Ana, 2027-03-20)
-            not by rule "a bed waits", given b = South Bed: a condition fails
-              false: not ready(South Bed)
-                true: ready(South Bed) (by rule "a bed is ready", with b = South Bed)
-                  true: dug over(South Bed) (stated: Ana, 2027-03-12)
-                  true: sown(South Bed) (stated: Ana, 2027-03-22)
-            not by rule "a bed waits", given b = Herb Spiral: a condition fails
-              false: not ready(Herb Spiral)
-                true: ready(Herb Spiral) (by rule "a bed is ready", with b = Herb Spiral)
-                  true: dug over(Herb Spiral) (stated: Ben, 2027-03-13)
-                  true: sown(Herb Spiral) (stated: Ana, 2027-03-24)
-      resting on: every true "some bed waits" is known; every bed is listed
+        true: for every bed b: ready(b) (so for each of North Bed, South Bed, Herb Spiral)
+          true: ready(North Bed) (by rule "a bed is ready", with b = North Bed)
+            true: dug over(North Bed) (stated: Ana, 2027-03-05)
+            true: sown(North Bed) (by rule "sown on a day", with b = North Bed, d = 2027-03-20)
+              true: sown on(North Bed, 2027-03-20) (stated: Ana, 2027-03-20)
+          true: ready(South Bed) (by rule "a bed is ready", with b = South Bed)
+            true: dug over(South Bed) (stated: Ana, 2027-03-12)
+            true: sown(South Bed) (stated: Ana, 2027-03-22)
+          true: ready(Herb Spiral) (by rule "a bed is ready", with b = Herb Spiral)
+            true: dug over(Herb Spiral) (stated: Ben, 2027-03-13)
+            true: sown(Herb Spiral) (stated: Ana, 2027-03-24)
+      resting on: every bed is listed
   
   ask for any person p: checked by(opening the garden, p)
     none

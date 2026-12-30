@@ -1,0 +1,172 @@
+# "For every" and "for some" among the conditions of a rule (L21).
+
+# What follows goes round: a task can be done once all it needs can be. Two that
+# need each other never can.
+theory tasks
+sorts: task
+constants:
+  task: dig, sow, water, paint, dry
+facts:
+  needs(task, task)
+  can be done(task)
+  waits(task)
+rules:
+  for any task t:
+    all it needs: can be done(t) if
+      (for every task u: if needs(t, u) then can be done(u))
+    something it needs: waits(t) if
+      not (for every task u: if needs(t, u) then can be done(u))
+
+known for tasks
+things:
+  task: dig, sow, water, paint, dry
+stated:
+  needs(sow, dig)
+  needs(water, sow)
+  needs(paint, dry)
+  needs(dry, paint)
+ask: can be done(water)
+ask: can be done(paint)
+ask for any task t: waits(t)
+
+known for tasks
+things:
+  task: dig, sow
+stated:
+  needs(sow, dig)
+open:
+  needs
+ask: can be done(sow)
+
+known for tasks
+things:
+  task: dig, sow
+stated:
+  needs(sow, dig)
+open sorts: task
+ask: can be done(sow)
+
+# Over dates, which are not listed: those that could make a difference are
+# looked at.
+theory rent
+sorts: person
+constants:
+  person: ana, ben, dan
+facts:
+  due(person, date)
+  paid(person, date)
+  up to date(person)
+  owes nothing(person)
+rules:
+  for any person p:
+    in time: up to date(p) if (for every date d:
+      if due(p, d) then (for some date e: paid(p, e) and e <= d))
+    nothing due: owes nothing(p) if not (for some date d: due(p, d))
+
+known for rent
+things:
+  person: ana, ben, dan
+stated:
+  due(ana, 2027-03-01)
+  due(ana, 2027-04-01)
+  paid(ana, 2027-02-27)
+  due(ben, 2027-03-01)
+  paid(ben, 2027-03-02)
+ask: up to date(ana)
+ask: up to date(ben)
+ask for any person p: owes nothing(p)
+
+# Of two that disagree, neither settles what is said of everyone.
+theory clearing
+sorts: person
+constants:
+  person: ana, ben
+facts:
+  vouched for(person)
+  barred(person)
+  cleared(person)
+  all clear()
+rules:
+  for any person p:
+    vouched: cleared(p) if vouched for(p)
+    barred: not cleared(p) if barred(p)
+  everyone is: all clear() if (for every person p: cleared(p))
+
+known for clearing
+things:
+  person: ana, ben
+stated:
+  vouched for(ana)
+  vouched for(ben)
+  barred(ben)
+ask: all clear()
+
+known for clearing
+things:
+  person: ana, ben
+stated:
+  vouched for(ben)
+  barred(ben)
+ask: all clear()
+
+# Each is shown not to trust another by way of others not trusting: a circle of
+# "not"s, with more ways round it than could be gone through one by one.
+theory trust
+sorts: person
+constants:
+  person: ana, ben, cat, dan, eve, fay, gus
+facts:
+  trusts(person, person)
+rules:
+  for any person x, y, z:
+    not by one who is not: not trusts(x, z) if not trusts(y, x)
+      and not trusts(z, y)
+    not among such: not trusts(x, x) if (for every person v: not trusts(v, x))
+
+known for trust
+things:
+  person: ana, ben, cat, dan, eve, fay, gus
+stated:
+  trusts(ana, ana)
+  trusts(ana, ben)
+ask: trusts(ben, ana)
+ask: trusts(ana, ana)
+
+# Nothing could ever start this circle, however the open facts turn out. That is
+# decided, though to say why, by every way round it, would take too long.
+theory linked
+sorts: person
+constants:
+  person: ana, ben, cat, dan, eve, fay
+facts:
+  linked(person, person)
+  keen(person)
+rules:
+  for any person x, y, z:
+    by all: linked(x, z) if (for every person v: for some person w:
+      linked(w, v) and keen(y))
+
+known for linked
+things:
+  person: ana, ben, cat, dan, eve, fay
+open:
+  keen
+ask: linked(ana, ben)
+
+# That the opposite cannot be worked out is said, and not passed over.
+theory clear
+sorts: person
+constants:
+  person: ana
+facts:
+  clear(person)
+  leaves(person, date)
+rules:
+  for any person p:
+    never: not clear(p)
+    some day: clear(p) if (for some date d: not leaves(p, d))
+
+known for clear
+things:
+  person: ana
+ask: clear(ana)

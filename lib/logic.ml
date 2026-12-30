@@ -71,8 +71,10 @@ type conclusion = { positive : bool; about : fact }
 (** [about] is true, or with [positive] false it is false (L9). Equality cannot
     be concluded by a rule. *)
 
-type condition = { wanted : bool; atom : atom }
-(** The atom is to be true, or with [wanted] false it is to be false. *)
+type condition = { wanted : bool; test : formula }
+(** The test is to be true, or with [wanted] false it is to be false. It is an
+    atom, or a "for every" or "for some" (L21), whose free variables are the
+    rule's. *)
 
 type rule = {
   rule_name : string;
@@ -152,6 +154,44 @@ let rec term_vars acc = function
 
 let free_vars f = List.fold_left term_vars [] (terms_of f)
 
+(** What a condition wants to be true. *)
+let wants (c : condition) = if c.wanted then c.test else Not c.test
+
+(** The variables of a rule, those of its conclusion first. *)
+let rule_vars (r : rule) =
+  List.fold_left
+    (fun acc f -> List.fold_left term_vars acc (terms_of f))
+    []
+    (Atom (Holds r.conclude.about)
+    :: List.map (fun (c : condition) -> c.test) r.given)
+
+(** The predicates a formula reads, each with whether it helps: whether more
+    facts of it can only make the formula true, and never false. One read both
+    ways is given both ways. *)
+let reads f =
+  let rec go helps acc = function
+    | Atom (Holds a) ->
+        if List.mem (a.pred, helps) acc then acc else (a.pred, helps) :: acc
+    | Atom _ -> acc
+    | Not g -> go (not helps) acc g
+    | And gs | Or gs -> List.fold_left (go helps) acc gs
+    | Implies (a, b) -> go helps (go (not helps) acc a) b
+    | Iff (a, b) ->
+        List.fold_left
+          (fun acc g -> go helps (go (not helps) acc g) g)
+          acc [ a; b ]
+    | Forall (_, g) | Exists (_, g) -> go helps acc g
+  in
+  List.rev (go true [] f)
+
+(** The sorts its quantifiers go through. *)
+let rec sorts_gone_through = function
+  | Atom _ -> []
+  | Not g -> sorts_gone_through g
+  | And gs | Or gs -> List.concat_map sorts_gone_through gs
+  | Implies (a, b) | Iff (a, b) -> sorts_gone_through a @ sorts_gone_through b
+  | Forall (b, g) | Exists (b, g) -> b.ranges_over :: sorts_gone_through g
+
 let rec ground = function
   | Var _ | Bound _ -> false
   | Apply (_, ts) -> List.for_all ground ts
@@ -191,38 +231,34 @@ let exists hint ranges_over body =
   let v = fresh hint ranges_over in
   Exists ({ hint; ranges_over }, bind v (body (Var v)))
 
+(** A formula with the names of its bound variables left out. *)
+let rec nameless = function
+  | Atom a -> Atom a
+  | Not f -> Not (nameless f)
+  | And fs -> And (List.map nameless fs)
+  | Or fs -> Or (List.map nameless fs)
+  | Implies (a, b) -> Implies (nameless a, nameless b)
+  | Iff (a, b) -> Iff (nameless a, nameless b)
+  | Forall (b, f) -> Forall ({ b with hint = "" }, nameless f)
+  | Exists (b, f) -> Exists ({ b with hint = "" }, nameless f)
+
 (** The same formula, whatever its bound variables are called (R2). *)
-let equal a b =
-  let rec bare = function
-    | Atom a -> Atom a
-    | Not f -> Not (bare f)
-    | And fs -> And (List.map bare fs)
-    | Or fs -> Or (List.map bare fs)
-    | Implies (a, b) -> Implies (bare a, bare b)
-    | Iff (a, b) -> Iff (bare a, bare b)
-    | Forall (b, f) -> Forall ({ b with hint = "" }, bare f)
-    | Exists (b, f) -> Exists ({ b with hint = "" }, bare f)
-  in
-  bare a = bare b
+let equal a b = nameless a = nameless b
 
 (** The same rule under the same name, whatever its variables are called. *)
 let equal_rule a b =
   let bare r =
-    let terms =
-      r.conclude.about.args
-      @ List.concat_map (fun (c : condition) -> terms_of (Atom c.atom)) r.given
-    in
     let s =
       List.mapi
         (fun i (v : var) -> (v, Var { name = ""; id = -i; sort = v.sort }))
-        (List.fold_left term_vars [] terms)
+        (rule_vars r)
     in
     ( r.rule_name,
       r.conclude.positive,
       r.conclude.about.pred,
       List.map (substitute_term s) r.conclude.about.args,
       List.map
-        (fun (c : condition) -> (c.wanted, substitute s (Atom c.atom)))
+        (fun (c : condition) -> (c.wanted, nameless (substitute s c.test)))
         r.given )
   in
   bare a = bare b

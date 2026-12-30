@@ -84,13 +84,15 @@ let declared vars =
 (** Rules one after another share a heading for their variables where a name is
     of one sort in all of them. *)
 let write_rules avoid rules =
-  let vars_of (r : rule) =
-    List.fold_left term_vars []
-      (r.conclude.about.args
-      @ List.concat_map (fun (c : condition) -> terms_of (Atom c.atom)) r.given
-      )
+  let beside =
+    List.concat_map
+      (fun r -> Show.names_of (rule_vars (Show.rule_apart ~avoid r)))
+      rules
   in
-  let line avoid r = Words.label r.rule_name ^ ": " ^ Show.rule ~avoid r in
+  let vars_of = rule_vars in
+  let line avoid r =
+    Words.label r.rule_name ^ ": " ^ Show.rule ~avoid ~beside r
+  in
   let fits (vars : var list) (more : var list) =
     List.for_all
       (fun (v : var) ->
@@ -824,19 +826,36 @@ let whole_formula r =
 let condition r =
   let denied = peek r = Some (Key "not") in
   if denied then skip r;
-  (match peek r with
-  | Some (Key (("for every" | "for some" | "not" | "if") as k)) ->
+  let kinds =
+    "a condition of a rule is one fact or comparison, or a \"for every\" or \
+     \"for some\" in brackets"
+  in
+  match peek r with
+  | Some (Key (("for every" | "for some") as k)) ->
       bad r.line
-        "a condition of a rule is one fact or comparison, or \"not\" and one; \
-         %S is for constraints and questions."
+        "a condition that begins %S is put in brackets, to show where it ends."
         k
-  | Some (Sign "(") ->
-      bad r.line
-        "a condition of a rule is one fact or comparison, with no brackets \
-         round it."
-  | _ -> ());
-  let so, atom = atom [] r in
-  { wanted = so <> denied; atom }
+  | Some (Key (("not" | "if") as k)) ->
+      bad r.line "%s; %S does not begin one." kinds k
+  | Some (Sign "(") -> (
+      let line = r.line in
+      skip r;
+      let test = formula [] r in
+      sign r ")";
+      match test with
+      | Forall _ | Exists _ -> { wanted = not denied; test }
+      | Or _ ->
+          bad (max line r.line) "%s. For \"or\", write a rule for each." kinds
+      | And _ when not denied ->
+          bad (max line r.line)
+            "%s. Conditions joined by \"and\" need no brackets." kinds
+      | Atom _ | Not (Atom _) ->
+          bad (max line r.line)
+            "%s: this is one fact or comparison, and needs none." kinds
+      | _ -> bad (max line r.line) "%s." kinds)
+  | _ ->
+      let so, a = atom [] r in
+      { wanted = so <> denied; test = Atom a }
 
 let conclusion r =
   let denied = peek r = Some (Key "not") in

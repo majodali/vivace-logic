@@ -63,12 +63,9 @@ let written_atom ~names = function
   | Less (a, b) -> term ~names a ^ " < " ^ term ~names b
   | At_most (a, b) -> term ~names a ^ " <= " ^ term ~names b
 
-(** [avoid]: the names of constants that the formula may not mention. *)
-let formula ?(avoid = []) f =
-  let constants = avoid @ symbols f in
-  let renamed = apart constants (free_vars f) in
-  let f = substitute renamed f in
-  let taken = constants @ List.map (fun (v : var) -> v.name) (free_vars f) in
+(** A formula whose free variables have names of their own already, its bound
+    ones named unlike all that is [taken]. *)
+let written_formula ~taken f =
   let rec go names f =
     let inner g =
       match g with Atom _ | Not _ -> go names g | _ -> "(" ^ go names g ^ ")"
@@ -94,20 +91,25 @@ let formula ?(avoid = []) f =
   in
   go [] f
 
+let names_of vars = List.map (fun (v : var) -> v.name) vars
+
+(** [avoid]: the names of constants that the formula may not mention. *)
+let formula ?(avoid = []) f =
+  let constants = avoid @ symbols f in
+  let f = substitute (apart constants (free_vars f)) f in
+  written_formula ~taken:(constants @ names_of (free_vars f)) f
+
 let atom a = formula (Atom a)
 let fact f = atom (Holds f)
 
 (** A rule with its variables named apart, and under those names. *)
+let rule_symbols r =
+  List.concat_map symbols
+    (Atom (Holds r.conclude.about)
+    :: List.map (fun (c : condition) -> c.test) r.given)
+
 let rule_apart ?(avoid = []) r =
-  let parts =
-    And
-      (Atom (Holds r.conclude.about)
-      :: List.map (fun (c : condition) -> Atom c.atom) r.given)
-  in
-  let renamed = apart (avoid @ symbols parts) (free_vars parts) in
-  let atom a =
-    match substitute renamed (Atom a) with Atom a -> a | _ -> assert false
-  in
+  let renamed = apart (avoid @ rule_symbols r) (rule_vars r) in
   let about =
     {
       r.conclude.about with
@@ -118,19 +120,27 @@ let rule_apart ?(avoid = []) r =
     r with
     conclude = { r.conclude with about };
     given =
-      List.map (fun (c : condition) -> { c with atom = atom c.atom }) r.given;
+      List.map
+        (fun (c : condition) -> { c with test = substitute renamed c.test })
+        r.given;
   }
 
 let conclusion c =
   (if c.positive then "" else "not ") ^ written_atom ~names:[] (Holds c.about)
 
-let rule ?avoid r =
-  let r = rule_apart ?avoid r in
+(** [beside]: the names of variables declared for it and not used in it, which
+    its bound variables may not have either. *)
+let rule ?(avoid = []) ?(beside = []) r =
+  let r = rule_apart ~avoid r in
+  let taken = avoid @ rule_symbols r @ names_of (rule_vars r) @ beside in
   let condition (c : condition) =
     match c with
-    | { wanted = true; atom } -> written_atom ~names:[] atom
-    | { atom = Equal (a, b); _ } -> term a ^ " != " ^ term b
-    | { atom; _ } -> "not " ^ written_atom ~names:[] atom
+    | { test = Atom _; _ } -> written_formula ~taken (wants c)
+    | { wanted; test } ->
+        (if wanted then "" else "not ")
+        ^ "("
+        ^ written_formula ~taken test
+        ^ ")"
   in
   match r.given with
   | [] -> conclusion r.conclude

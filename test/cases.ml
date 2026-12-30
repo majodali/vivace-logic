@@ -12,8 +12,8 @@ let pred pname over = { pname; over }
 let c name = Apply (name, [])
 let fact pred args = { pred; args }
 let holds pred args = Atom (Holds (fact pred args))
-let yes atom = { wanted = true; atom }
-let no atom = { wanted = false; atom }
+let yes atom = { wanted = true; test = Atom atom }
+let no atom = { wanted = false; test = Atom atom }
 let if_ pred args = yes (Holds (fact pred args))
 
 let rule ?(positive = true) rule_name pred args given =
@@ -618,8 +618,7 @@ let no_circle =
         rule "q unless s" "q" [ x ]
           [ if_ "q" [ z ]; no (Holds (fact "s" [ z ])) ];
         rule "s if o and r" "s" [ x ] [ if_ "o" [ z ]; if_ "r" [ c "b"; y ] ];
-        rule "q if o" "q" [ z ]
-          [ { wanted = true; atom = Equal (z, y) }; if_ "o" [ x ] ];
+        rule "q if o" "q" [ z ] [ yes (Equal (z, y)); if_ "o" [ x ] ];
       ];
     constraints = [];
   }

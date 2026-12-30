@@ -64,6 +64,7 @@ The rulings are in [decisions.md](decisions.md). In short:
 | L18 | Variables are declared above the rules that use them; an unknown name is refused |
 | L19 | What is known is written apart from the theory |
 | L20 | A defined relationship with `vivace-mathematics`: apart, one table of words, borrowing by copy ([mathematics.md](mathematics.md)) |
+| L21 | A rule's condition may be a "for every" or "for some", in brackets |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;
@@ -92,7 +93,7 @@ that further work will validate them.
 | `test/cases.ml` | The six acceptance cases of requirements §5, a broken theory, and cases found in review |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
 | `test/generate.ml` | Random cases, and making a failing one smaller (L16) |
-| `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; unification; the notation is read back the same |
+| `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; a rule with "for every" answers as the same rules written out without it; unification; the notation is read back the same |
 | `test/command.t` | The command, run; its output is pinned |
 | `examples/vivace/` | Vivace's waiting cases, over data from its trials; requirements §15 |
 | `examples/passport.logic`, `test/texts/` | A theory as text, with what is known and two questions; texts with faults |
@@ -114,13 +115,19 @@ How evaluation works (`lib/model.ml`):
 4. Saturate each component in order, three-valued: a rule instance whose
    conditions are unknown leaves its conclusion unknown.
    Every fact comes first, then what is not known, from nothing up.
+   A "for every" or "for some" in a condition (L21) reads each predicate in it
+   as helping the condition, or as hindering it, and so has its place in the
+   graph.
    Where a fact comes out both true and false, everything is derived again
    without leaning on such facts, noting what can only be reached through
    one (L15).
    Where a fact is shown false only after something was left unknown because
    of it, the components are gone over once more.
+   A fact is not known where some rule might show its opposite, but on
+   conditions that cannot be worked out.
 5. Evaluate the formula, recording a derivation. A fact that is not derived is
-   ruled out rule by rule (L12).
+   ruled out rule by rule (L12). Where that takes too many steps, only whether
+   it can be shown is decided, each pattern being looked at once.
    Quantifiers go through listed things or, where the sort is not listed,
    the things that could affect the answer (L11).
 
@@ -149,9 +156,9 @@ transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
 1. **Meta-rules** (L14), the first when a case needs it.
-2. **What Vivace's cases asked for** (requirements §15): "for every" in a
-   rule's conditions; facts that may only be worked out; what is known in
-   layers; arithmetic on dates. Each needs a ruling.
+2. **What Vivace's cases asked for** (requirements §15): facts that may only be
+   worked out; what is known in layers; arithmetic on dates. Each needs a
+   ruling. "For every" in a rule's conditions is built (L21, requirements §16).
 3. **Search order.** Read a goal with few answers before one with many, so that
    an empty one ends a branch at once.
 4. **Sentences** for predicates in the notation (L17). Vivace's cases are
@@ -178,10 +185,14 @@ and what was chosen; all of it is open to correction.
 - Rules whose conditions use a function symbol, or that have variables of a
   sort not listed and not bound by a fact, are not worked out bottom-up;
   search answers them.
-- A rule with a "not" condition has no clause it can be read back from.
+- A rule with a "not", "for every" or "for some" condition has no clause it can
+  be read back from.
 - Prenex form can turn an answer into unknown: a quantifier over dates is taken
   away from what limits it, and an unknown part comes before a contradicted one
   (L15). It never gives an opposite answer.
+- Search leaves unsettled a "for every" over things that are not listed (dates)
+  where a rule leads from it back to itself. Evaluation settles it, and the
+  command asks evaluation then.
 - The random properties cover rules over a few people and formulas over dates;
   not lists, functions in rules, or constraints.
 - `dune build` also runs the tests (the pinned output is part of the

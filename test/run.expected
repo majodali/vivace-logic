@@ -989,12 +989,7 @@ FALSE
     true: not r(a)
       false: r(a) (not derivable)
         not by rule "r1": a condition fails
-          false: p(a) (by rule "r0", with x = a)
-            true: not r(a)
-              false: r(a) (not derivable)
-                not by rule "r1": a condition fails
-                  false: p(a) (not derivable)
-            true: q(a) (stated)
+          false: p(a) (not derivable)
     true: q(a) (stated)
   resting on: every true "p" is known; every true "r" is known
 
@@ -1210,6 +1205,201 @@ line 12: rule "misspelt", condition 1: "expird" is not a declared predicate.
 line 14: constraint "no such day": 2027-02-30 is not a date.
 line 19: the stated fact expires(ben, 2029-03-01): ben is not listed as a traveller.
 
+misread_conditions.logic:
+line 11: a condition that begins "for every" is put in brackets, to show where it ends.
+line 12: a condition that begins "for every" is put in brackets, to show where it ends.
+line 13: a condition of a rule is one fact or comparison, or a "for every" or "for some" in brackets. For "or", write a rule for each.
+line 14: a condition of a rule is one fact or comparison, or a "for every" or "for some" in brackets. Conditions joined by "and" need no brackets.
+line 15: a condition of a rule is one fact or comparison, or a "for every" or "for some" in brackets: this is one fact or comparison, and needs none.
+line 16: a condition of a rule is one fact or comparison, or a "for every" or "for some" in brackets.
+line 17: ")" is wanted at the end.
+line 19: b is already a variable here: which of the two is meant could not be told.
+line 20: the conditions of a rule are joined by "and". For "or", write a rule for each.
+line 21: a condition of a rule is one fact or comparison, or a "for every" or "for some" in brackets; "if" does not begin one.
+line 22: a condition of a rule is one fact or comparison, or a "for every" or "for some" in brackets; "not" does not begin one.
+
+unsound_conditions.logic:
+line 10: rule "a", condition 1: "dig" is not a declared predicate.
+line 11: rule "b", condition 1: p is a person, where "dug" takes a bed (place 1).
+line 12: rule "c", condition 2: only whole numbers and dates are in order, and b is a bed.
+
+== "For every" in a rule's conditions (L21) ==
+
+can be done(water)
+TRUE
+  true: can be done(water) (by rule "all it needs", with t = water)
+    true: for every task u: if needs(water, u) then can be done(u) (so for each of dig, sow, water, paint, dry)
+      true: if needs(water, dig) then can be done(dig)
+        false: needs(water, dig) (not derivable)
+      true: if needs(water, sow) then can be done(sow)
+        true: can be done(sow) (by rule "all it needs", with t = sow)
+          true: for every task u: if needs(sow, u) then can be done(u) (so for each of dig, sow, water, paint, dry)
+            true: if needs(sow, dig) then can be done(dig)
+              true: can be done(dig) (by rule "all it needs", with t = dig)
+                true: for every task u: if needs(dig, u) then can be done(u) (so for each of dig, sow, water, paint, dry)
+                  true: if needs(dig, dig) then can be done(dig)
+                    false: needs(dig, dig) (not derivable)
+                  true: if needs(dig, sow) then can be done(sow)
+                    false: needs(dig, sow) (not derivable)
+                  true: if needs(dig, water) then can be done(water)
+                    false: needs(dig, water) (not derivable)
+                  true: if needs(dig, paint) then can be done(paint)
+                    false: needs(dig, paint) (not derivable)
+                  true: if needs(dig, dry) then can be done(dry)
+                    false: needs(dig, dry) (not derivable)
+            true: if needs(sow, sow) then can be done(sow)
+              false: needs(sow, sow) (not derivable)
+            true: if needs(sow, water) then can be done(water)
+              false: needs(sow, water) (not derivable)
+            true: if needs(sow, paint) then can be done(paint)
+              false: needs(sow, paint) (not derivable)
+            true: if needs(sow, dry) then can be done(dry)
+              false: needs(sow, dry) (not derivable)
+      true: if needs(water, water) then can be done(water)
+        false: needs(water, water) (not derivable)
+      true: if needs(water, paint) then can be done(paint)
+        false: needs(water, paint) (not derivable)
+      true: if needs(water, dry) then can be done(dry)
+        false: needs(water, dry) (not derivable)
+  resting on: every true "needs" is known; every task is listed
+search agrees
+
+can be done(paint)
+FALSE
+  false: can be done(paint) (not derivable)
+    not by rule "all it needs": a condition fails
+      false: for every task u: if needs(paint, u) then can be done(u) (not so for dry)
+        false: if needs(paint, dry) then can be done(dry)
+          true: needs(paint, dry) (stated)
+          false: can be done(dry) (not derivable)
+            not by rule "all it needs": a condition fails
+              false: for every task u: if needs(dry, u) then can be done(u) (not so for paint)
+                false: if needs(dry, paint) then can be done(paint)
+                  true: needs(dry, paint) (stated)
+                  false: can be done(paint) (not derivable)
+  resting on: every true "can be done" is known
+search agrees
+
+waits(t)
+answer: t = paint
+answer: t = dry
+end: searched everything
+
+can be done(sow)
+UNKNOWN
+  "needs" is open: what is not stated or derived of it is not known
+search agrees
+
+can be done(sow)
+UNKNOWN
+  the task listed may not be all of them
+search agrees
+
+up to date(ana)
+TRUE
+  true: up to date(ana) (by rule "in time", with p = ana)
+    true: for every date d: if due(ana, d) then (for some date e: paid(ana, e) and e <= d) (so for each of 2027-03-01, 2027-04-01)
+      true: if due(ana, 2027-03-01) then (for some date e: paid(ana, e) and e <= 2027-03-01)
+        true: for some date e: paid(ana, e) and e <= 2027-03-01 (for example 2027-02-27)
+          true: paid(ana, 2027-02-27) and 2027-02-27 <= 2027-03-01
+            true: paid(ana, 2027-02-27) (stated)
+            true: 2027-02-27 <= 2027-03-01 (worked out)
+      true: if due(ana, 2027-04-01) then (for some date e: paid(ana, e) and e <= 2027-04-01)
+        true: for some date e: paid(ana, e) and e <= 2027-04-01 (for example 2027-02-27)
+          true: paid(ana, 2027-02-27) and 2027-02-27 <= 2027-04-01
+            true: paid(ana, 2027-02-27) (stated)
+            true: 2027-02-27 <= 2027-04-01 (worked out)
+  resting on: every true "due" is known
+search agrees
+
+up to date(ben)
+FALSE
+  false: up to date(ben) (not derivable)
+    not by rule "in time": a condition fails
+      false: for every date d: if due(ben, d) then (for some date e: paid(ben, e) and e <= d) (not so for 2027-03-01)
+        false: if due(ben, 2027-03-01) then (for some date e: paid(ben, e) and e <= 2027-03-01)
+          true: due(ben, 2027-03-01) (stated)
+          false: for some date e: paid(ben, e) and e <= 2027-03-01 (so for each of 2027-03-02)
+            false: paid(ben, 2027-03-02) and 2027-03-02 <= 2027-03-01
+              false: 2027-03-02 <= 2027-03-01 (worked out)
+  resting on: every true "paid" is known; every true "up to date" is known
+search agrees
+
+owes nothing(p)
+answer: p = dan
+end: searched everything
+
+all clear()
+CONTRADICTION over cleared(ben)
+  for:
+    true: cleared(ben) (by rule "vouched", with p = ben)
+      true: vouched for(ben) (stated)
+  against:
+    false: cleared(ben) (by rule "barred", with p = ben)
+      true: barred(ben) (stated)
+search agrees
+
+all clear()
+FALSE
+  false: all clear() (not derivable)
+    not by rule "everyone is": a condition fails
+      false: for every person p: cleared(p) (not so for ana)
+        false: cleared(ana) (not derivable)
+          not by rule "vouched": a condition fails
+            false: vouched for(ana) (not derivable)
+  resting on: every true "all clear" is known; every true "cleared" is known; every true "vouched for" is known
+search agrees
+
+trusts(ben, ana)
+FALSE
+  false: trusts(ben, ana) (by rule "not by one who is not", with x = ben, z = ana, y = cat)
+    true: not trusts(cat, ben)
+      false: trusts(cat, ben) (not derivable)
+    true: not trusts(ana, cat)
+      false: trusts(ana, cat) (by rule "not by one who is not", with x = ana, z = cat, y = ben)
+        true: not trusts(ben, ana)
+          false: trusts(ben, ana) (not derivable)
+        true: not trusts(cat, ben)
+          false: trusts(cat, ben) (not derivable)
+  resting on: every true "trusts" is known
+search agrees
+
+trusts(ana, ana)
+CONTRADICTION over trusts(ana, ana)
+  for:
+    true: trusts(ana, ana) (stated)
+  against:
+    false: trusts(ana, ana) (by rule "not by one who is not", with x = ana, z = ana, y = cat)
+      true: not trusts(cat, ana)
+        false: trusts(cat, ana) (not derivable)
+      true: not trusts(ana, cat)
+        false: trusts(ana, cat) (not derivable)
+    resting on: every true "trusts" is known
+search agrees
+
+linked(ana, ben)
+FALSE
+  false: linked(ana, ben) (not derivable)
+  resting on: every true "linked" is known; every person is listed
+search agrees
+
+clear(ana)
+UNKNOWN
+  nothing limits which date to try for d; add a condition that does, such as leaves(person, d)
+  clear(ana) is shown, but whether it can be shown to be otherwise too is not settled
+search agrees
+
+every.logic: read back the same
+
+circular_conditions.logic: read back the same
+
+water, as found: confirmed, with 0 steps taken on trust
+water, a task left out: refused, at for every task u: if needs(sow, u) then can be done(u): dig is task, and is not gone through.
+water, "for some" in place of "for every": refused, at can be done(water): a part shows for some task u: if needs(water, u) then can be done(u) where for every task u: if needs(water, u) then can be done(u) is wanted.
+paint, as found: confirmed, with 0 steps taken on trust
+paint, referred back to what is not being ruled out: refused, at if needs(dry, paint) then can be done(paint): a part shows can be done(dig) where can be done(paint) is wanted.
+paint, a task that is no counterexample: refused, at for every task u: if needs(paint, u) then can be done(u): a part shows if needs(paint, dry) then can be done(dry) where if needs(paint, sow) then can be done(sow) is wanted.
+
 == Faults ==
 fault: rule "dig", condition 1: "dig" is not a declared predicate.
 fault: rule "in order", condition 1: only whole numbers and dates are in order, and b is a bed.
@@ -1222,4 +1412,4 @@ fault: the value of north: "north" is a constructor: it builds a thing of its ow
 dug(b)
 fault: the formula: b is free: a formula here says what it is about.
 
-derivations confirmed by the checker: 337, with 26 steps taken on trust
+derivations confirmed by the checker: 361, with 32 steps taken on trust

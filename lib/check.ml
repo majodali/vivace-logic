@@ -77,6 +77,10 @@ let valid_date y m d =
   in
   m >= 1 && m <= 12 && d >= 1 && d <= days.(m - 1)
 
+(** A term as its formula names it. *)
+let shown binders t =
+  Show.term ~names:(List.map (fun (b : binder) -> b.hint) binders) t
+
 (** The sort of a term, with [binders] innermost first; [None] when it has a
     fault, which is reported. *)
 let rec term c at binders t =
@@ -123,7 +127,7 @@ and args c at binders what expected ts =
         | Some s when s <> want ->
             fault c at
               (Printf.sprintf "%s is %s, where %s takes %s (place %d)."
-                 (Show.term t) (a_ s) what (a_ want) (i + 1))
+                 (shown binders t) (a_ s) what (a_ want) (i + 1))
         | _ -> ())
       (List.combine ts expected)
 
@@ -142,20 +146,20 @@ let atom c at binders a =
       | Some sx, Some sy when sx <> sy ->
           fault c at
             (Printf.sprintf "%s is %s and %s is %s: they are never equal."
-               (Show.term x) (a_ sx) (Show.term y) (a_ sy))
+               (shown binders x) (a_ sx) (shown binders y) (a_ sy))
       | _ -> ())
   | Less (x, y) | At_most (x, y) -> (
       match (term c at binders x, term c at binders y) with
       | Some sx, Some sy when sx <> sy ->
           fault c at
             (Printf.sprintf "%s is %s and %s is %s: they cannot be compared."
-               (Show.term x) (a_ sx) (Show.term y) (a_ sy))
+               (shown binders x) (a_ sx) (shown binders y) (a_ sy))
       | Some (Value (Int | Date)), _ -> ()
       | Some s, _ ->
           fault c at
             (Printf.sprintf
                "only whole numbers and dates are in order, and %s is %s."
-               (Show.term x) (a_ s))
+               (shown binders x) (a_ s))
       | None, _ -> ())
 
 let rec formula_in c at binders f =
@@ -222,7 +226,14 @@ let theory (t : theory) =
           fact c at [] r.conclude.about;
           List.iteri
             (fun i (k : condition) ->
-              atom c (Printf.sprintf "%s, condition %d" at (i + 1)) [] k.atom)
+              let at = Printf.sprintf "%s, condition %d" at (i + 1) in
+              (match k.test with
+              | Atom _ | Forall _ | Exists _ -> ()
+              | _ ->
+                  fault c at
+                    "a condition is one fact or comparison, or a \"for every\" \
+                     or \"for some\".");
+              formula_in c at [] k.test)
             r.given)
         t.rules;
       List.iter

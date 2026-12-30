@@ -83,6 +83,15 @@ type unknown =
       (** it is shown, but whether its opposite can be shown too is not settled
       *)
 
+(** Whether it is not known for want of a way to work it out, and not because
+    the application does not know it. A fact shown true may then be false as
+    well: that it is not is no more known than that it is. *)
+let of_method = function
+  | Open_pred _ | Open_sort _ | No_value _ | Circular _ -> false
+  | Not_bounded _ | Search_stopped _ | Rule_not_evaluated _ | Not_bound _
+  | Not_checked _ ->
+      true
+
 (** How a search ended. Only one that searched everything, with nothing
     unsettled, may give "false" (R9). *)
 type ending =

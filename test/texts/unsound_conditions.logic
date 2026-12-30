@@ -1,0 +1,12 @@
+theory garden
+sorts: bed, person
+constants:
+  bed: north, south
+facts:
+  dug(bed)
+  idle(person)
+  open()
+rules:
+  a: open() if (for every bed b: dig(b))
+  b: open() if (for every person p: dug(p))
+  c: open() if dug(north) and (for some bed b: for every bed e: b < e)

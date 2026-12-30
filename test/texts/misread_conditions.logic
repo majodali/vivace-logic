@@ -1,0 +1,22 @@
+theory garden
+sorts: bed
+constants:
+  bed: north, south
+facts:
+  dug(bed)
+  sown(bed)
+  open()
+  waits()
+rules:
+  a: open() if for every bed b: dug(b)
+  b: open() if dug(north) and for every bed b: dug(b)
+  c: open() if (dug(north) or dug(south))
+  d: open() if (dug(north) and dug(south))
+  e: open() if (dug(north))
+  f: open() if (if dug(north) then dug(south))
+  g: open() if (for every bed b: dug(b)
+  for any bed b:
+    h: waits() if sown(b) and (for some bed b: not dug(b))
+  i: open() if (for every bed b: dug(b)) or dug(north)
+  j: open() if if dug(north) then dug(south)
+  k: open() if not not dug(north)

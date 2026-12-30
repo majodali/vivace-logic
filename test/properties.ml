@@ -170,10 +170,14 @@ let keeps_meaning keeping (t : (formula, formula) Transform.t) case m =
 let open_is_not_guessed case m =
   if case.opens = [] then 0
   else
-    match
-      Model.build (theory case) (known ~opens:false ~more:case.filling case)
-    with
+    (* What is already shown false cannot turn out true, and what contradicts
+       itself is no way for it to turn out. *)
+    let possible fact = said (evaluate m (Atom (Holds fact))) <> False in
+    let more = List.filter possible case.filling in
+    match Model.build (theory case) (known ~opens:false ~more case) with
     | Error _ -> 0
+    | Ok m' when Model.contradictions m' <> [] && Model.contradictions m = [] ->
+        0
     | Ok m' ->
         count
           (fun f ->
@@ -227,23 +231,85 @@ let instances case =
           let fact (f : fact) =
             { f with args = List.map (substitute_term s) f.args }
           in
-          let atom = function
-            | Holds f -> Holds (fact f)
-            | Equal (a, b) -> Equal (substitute_term s a, substitute_term s b)
-            | Less (a, b) -> Less (substitute_term s a, substitute_term s b)
-            | At_most (a, b) ->
-                At_most (substitute_term s a, substitute_term s b)
-          in
           {
             rule_name = Printf.sprintf "%s, %d" r.rule_name i;
             conclude = { r.conclude with about = fact r.conclude.about };
             given =
               List.map
-                (fun (k : condition) -> { k with atom = atom k.atom })
+                (fun (k : condition) -> { k with test = substitute s k.test })
                 r.given;
           })
-        (go [] (Model.rule_vars r)))
+        (go [] (rule_vars r)))
     case.rules
+
+(** The ways a formula over listed things can be true, each as conditions that
+    are all atoms; [None] if there are very many. *)
+let ways things f =
+  let most = 300 in
+  let rec go wanted f =
+    match f with
+    | Atom _ -> Some [ [ { wanted; test = f } ] ]
+    | Not g -> go (not wanted) g
+    | And gs -> if wanted then all wanted gs else any wanted gs
+    | Or gs -> if wanted then any wanted gs else all wanted gs
+    | Implies (a, b) -> go wanted (Or [ Not a; b ])
+    | Iff (a, b) -> go wanted (Or [ And [ a; b ]; And [ Not a; Not b ] ])
+    | Forall (b, g) -> go wanted (And (each b g))
+    | Exists (b, g) -> go wanted (Or (each b g))
+  and each b g =
+    match b.ranges_over with
+    | Named s -> List.map (fun x -> instantiate x g) (List.assoc s things)
+    | Value _ -> invalid_arg "ways: not listed"
+  and any wanted gs =
+    let parts = List.map (go wanted) gs in
+    if List.mem None parts then None
+    else
+      let all = List.concat (List.filter_map Fun.id parts) in
+      if List.length all > most then None else Some all
+  and all wanted gs =
+    List.fold_left
+      (fun acc g ->
+        match (acc, go wanted g) with
+        | Some xs, Some ys when List.length xs * List.length ys <= most ->
+            Some (List.concat_map (fun x -> List.map (fun y -> x @ y) ys) xs)
+        | _ -> None)
+      (Some [ [] ]) gs
+  in
+  go true f
+
+(** Rules with "for every" and "for some" unfolded into rules without: one for
+    each way the conditions can be true (L21). *)
+let unfolded case =
+  let rules =
+    List.map
+      (fun (r : rule) ->
+        Option.map
+          (List.mapi (fun i given ->
+               {
+                 r with
+                 rule_name = Printf.sprintf "%s, way %d" r.rule_name i;
+                 given = List.sort_uniq compare given;
+               }))
+          (ways case.things (And (List.map wants r.given))))
+      case.rules
+  in
+  if List.mem None rules then None
+  else Some (List.concat (List.filter_map Fun.id rules))
+
+let as_if_unfolded case m =
+  match unfolded case with
+  | None -> 0
+  | Some rules -> (
+      match Model.build (theory { case with rules }) (known case) with
+      | Error _ -> 0
+      | Ok m' ->
+          count
+            (fun f ->
+              let v = evaluate m f and v' = evaluate m' f in
+              if not (said v = said v' || not (settled v || settled v')) then
+                differ f ("as it is", v) ("unfolded", v');
+              said v <> Unknown)
+            case)
 
 (** What is true or false in spite of a contradiction stays so whichever way the
     contradiction is settled (L15). *)
@@ -308,6 +374,16 @@ let dates_as_gone_through case m =
       [ 2020; 2024; 2026; 2027; 2028; 2029; 2031 ]
   in
   let rec holds = function
+    | Atom (Holds { pred = "clear"; args = [ who ] }) ->
+        List.exists
+          (fun (r : rule) ->
+            match r.conclude.about with
+            | { pred = "clear"; args = [ Var t ] } ->
+                List.for_all
+                  (fun k -> holds (substitute [ (t, who) ] (wants k)))
+                  r.given
+            | _ -> false)
+          case.rules
     | Atom _ as f -> said (evaluate m f) = True
     | Not g -> not (holds g)
     | And gs -> List.for_all holds gs
@@ -317,7 +393,18 @@ let dates_as_gone_through case m =
     | Forall (_, g) -> List.for_all (fun x -> holds (instantiate x g)) sample
     | Exists (_, g) -> List.exists (fun x -> holds (instantiate x g)) sample
   in
-  if case.opens <> [] then 0
+  let nested_in_rules =
+    List.fold_left
+      (fun n (r : rule) ->
+        List.fold_left
+          (fun n (k : condition) -> max n (nested k.test))
+          n r.given)
+      0 case.rules
+  in
+  if
+    case.opens <> [] || nested_in_rules > 2
+    || List.exists (fun (r : rule) -> not r.conclude.positive) case.rules
+  then 0
   else
     count
       (fun f ->
@@ -335,17 +422,17 @@ let keeps keeping (t : (formula, formula) Transform.t) =
 
 let prenex = Transform.(negation_normal_form >> prenex_form)
 
-let everywhere =
+let everywhere nnf =
   [
     { name = "search and evaluation agree"; holds_of = search_agrees };
     { name = "strategies agree"; holds_of = strategies_agree };
     { name = "the checker confirms"; holds_of = confirmed };
     keeps Every_verdict Transform.simplification;
-    keeps Every_verdict Transform.negation_normal_form;
+    keeps nnf Transform.negation_normal_form;
   ]
 
 let of_people =
-  everywhere
+  everywhere Every_verdict
   @ [
       keeps True_and_false prenex;
       { name = "what is open is not guessed"; holds_of = open_is_not_guessed };
@@ -360,11 +447,17 @@ let of_people =
     ]
 
 let of_dates =
-  everywhere
+  (* Another form may limit a date that nothing limited before, and so come upon
+     a contradiction. *)
+  everywhere True_and_false
   @ [
       keeps Never_opposite prenex;
       { name = "dates as if gone through"; holds_of = dates_as_gone_through };
     ]
+
+let of_quantified =
+  { name = "as if unfolded into rules without"; holds_of = as_if_unfolded }
+  :: of_people
 
 (** {1 Unification}
 
@@ -578,7 +671,7 @@ let renamed r case =
             conclude = { x.conclude with about = fact x.conclude.about };
             given =
               List.map
-                (fun (k : condition) -> { k with atom = atom k.atom })
+                (fun (k : condition) -> { k with test = formula k.test })
                 x.given;
           })
         case.rules;
@@ -616,13 +709,7 @@ let parts_of case =
   let queries =
     List.map
       (fun (r : rule) ->
-        let f =
-          And
-            (List.map
-               (fun (k : condition) ->
-                 if k.wanted then Atom k.atom else Not (Atom k.atom))
-               r.given)
-        in
+        let f = And (List.map wants r.given) in
         Notation.Ask { find = free_vars f; such_that = f })
       case.rules
   in
@@ -663,7 +750,10 @@ let mangled r text =
 
 (** How many mangled texts were still read. *)
 let notation r =
-  let case = if one_in r 3 then about_dates r else about_people r in
+  let quantified = one_in r 2 in
+  let case =
+    if one_in r 3 then about_dates ~quantified r else about_people ~quantified r
+  in
   let case = if one_in r 4 then case else renamed r case in
   let parts = parts_of case in
   match
@@ -761,6 +851,12 @@ let () =
   in
   try_kind 0 "rules over people" about_people of_people;
   try_kind 1 "formulas over dates" about_dates of_dates;
+  try_kind 4 "rules that go through people"
+    (about_people ~quantified:true)
+    of_quantified;
+  try_kind 5 "rules that go through dates"
+    (about_dates ~quantified:true)
+    of_dates;
   (match
      List.iter
        (fun n ->

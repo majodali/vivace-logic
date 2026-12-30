@@ -75,21 +75,6 @@ let about r preds term : fact =
   let p = pick r preds in
   fact p.pname (List.map (fun _ -> term r) p.over)
 
-let some_rule r i =
-  let vars = List.map (fun n -> Var (fresh n person)) [ "x"; "y"; "z" ] in
-  let term r = if one_in r 6 then pick r people else pick r vars in
-  let condition r =
-    match below r 8 with
-    | 0 | 1 -> no (Holds (about r relations term))
-    | 2 -> { wanted = one_in r 2; atom = Equal (term r, term r) }
-    | _ -> yes (Holds (about r relations term))
-  in
-  {
-    rule_name = Printf.sprintf "r%d" i;
-    conclude = { positive = below r 5 > 1; about = about r concluded term };
-    given = several r (1 + below r 3) condition;
-  }
-
 (** A closed formula, [depth] deep, from atoms that [atom] makes of the terms in
     scope, and the quantifiers [over]. *)
 let rec some_formula r ~atom ~over depth scope =
@@ -118,7 +103,43 @@ let rec some_formula r ~atom ~over depth scope =
     | 5 -> quantified forall
     | _ -> quantified exists
 
-let about_people r =
+(** A "for every" or "for some" over people, about [vars] too (L21). *)
+let quantified_condition r vars =
+  let atom r scope =
+    let term r = if one_in r 6 then pick r people else pick r (scope @ vars) in
+    if one_in r 8 then Atom (Equal (term r, term r))
+    else Atom (Holds (about r relations term))
+  in
+  let make = if one_in r 3 then exists else forall in
+  {
+    wanted = not (one_in r 5);
+    test =
+      make "v" person (fun v ->
+          (* Mostly the usual shape: "if this, then that". *)
+          if one_in r 2 then
+            let guard = atom r [ v ] in
+            Implies (guard, atom r [ v ])
+          else some_formula r ~atom ~over:[ ("w", person) ] (below r 3) [ v ]);
+  }
+
+let some_rule ?(quantified = false) r i =
+  let vars = List.map (fun n -> Var (fresh n person)) [ "x"; "y"; "z" ] in
+  let term r = if one_in r 6 then pick r people else pick r vars in
+  let condition r =
+    if quantified && one_in r 2 then quantified_condition r vars
+    else
+      match below r 8 with
+      | 0 | 1 -> no (Holds (about r relations term))
+      | 2 -> { wanted = one_in r 2; test = Atom (Equal (term r, term r)) }
+      | _ -> yes (Holds (about r relations term))
+  in
+  {
+    rule_name = Printf.sprintf "r%d" i;
+    conclude = { positive = below r 5 > 1; about = about r concluded term };
+    given = several r (1 + below r 3) condition;
+  }
+
+let about_people ?quantified r =
   let things = [ ("person", people) ] in
   let all = possible things relations in
   let atom r scope =
@@ -139,7 +160,7 @@ let about_people r =
         preds = relations;
       };
     things;
-    rules = List.init (2 + below r 5) (some_rule r);
+    rules = List.init (2 + below r 5) (some_rule ?quantified r);
     facts = some_of r 5 all;
     opens;
     asks =
@@ -171,7 +192,7 @@ let seen =
   rule "seen" "seen" [ t; d ]
     [ if_ "expires" [ t; d ]; no (Holds (fact "holiday" [ d ])) ]
 
-let about_dates r =
+let about_dates ?(quantified = false) r =
   let atom r scope =
     let day () =
       if scope <> [] && not (one_in r 4) then pick r scope else pick r days
@@ -192,6 +213,40 @@ let about_dates r =
     | _ -> pick r [ And []; Or [] ]
   in
   let over_days = [ ("d", day_sort) ] in
+  (* Rules that go through dates in a condition (L21). *)
+  let clear i =
+    let t = Var (fresh "t" traveller) in
+    let atom r scope =
+      match atom r scope with
+      | Atom (Holds { pred = ("expires" | "seen" | "ready") as pred; args })
+        when one_in r 2 ->
+          holds pred (t :: List.tl args)
+      | f -> f
+    in
+    let condition r =
+      {
+        wanted = not (one_in r 5);
+        test =
+          (if one_in r 3 then exists else forall) "d" day_sort (fun d ->
+              if one_in r 2 then
+                let guard = holds "expires" [ t; d ] in
+                Implies (guard, some_formula r ~atom ~over:over_days 1 [ d ])
+              else some_formula r ~atom ~over:over_days (1 + below r 2) [ d ]);
+      }
+    in
+    let given = several r (1 + below r 2) condition in
+    rule
+      ~positive:(not (one_in r 4))
+      (Printf.sprintf "clear %d" i)
+      "clear" [ t ] given
+  in
+  let rules =
+    seen :: (if quantified then List.init (1 + below r 3) clear else [])
+  in
+  let atom r scope =
+    if quantified && one_in r 4 then holds "clear" [ pick r travellers ]
+    else atom r scope
+  in
   let all =
     List.concat_map
       (fun d -> List.map (fun t -> fact "expires" [ t; d ]) travellers)
@@ -206,6 +261,7 @@ let about_dates r =
         funcs = [ const "ana" "traveller"; const "ben" "traveller" ];
         preds =
           [
+            pred "clear" [ traveller ];
             pred "expires" [ traveller; day_sort ];
             pred "holiday" [ day_sort ];
             pred "never" [ day_sort ];
@@ -214,11 +270,13 @@ let about_dates r =
           ];
       };
     things = [ ("traveller", travellers) ];
-    rules = [ seen ];
+    rules;
     facts = some_of r 3 all;
     opens = pick r [ []; []; [ "expires" ]; [ "holiday" ] ];
     asks =
-      several r 30 (fun r ->
+      (if quantified then List.map (fun t -> holds "clear" [ t ]) travellers
+       else [])
+      @ several r 30 (fun r ->
           (if one_in r 2 then forall else exists) "d" day_sort (fun d ->
               some_formula r ~atom ~over:over_days (1 + below r 3) [ d ]));
     more = [];
@@ -267,6 +325,21 @@ let rec simpler things f =
       | Value Date -> List.map (fun x -> instantiate x g) days
       | _ -> [])
 
+(** Conditions simpler than a quantified one. *)
+let simpler_condition things (k : condition) =
+  let within make b g =
+    List.map (fun g -> make (b, g)) (simpler things g)
+    @ simpler things (make (b, g))
+  in
+  (match k.test with
+    | Forall (b, g) -> within (fun (b, g) -> Forall (b, g)) b g
+    | Exists (b, g) -> within (fun (b, g) -> Exists (b, g)) b g
+    | _ -> [])
+  |> List.filter_map (fun test ->
+      match test with
+      | Atom _ | Forall _ | Exists _ -> Some { k with test }
+      | _ -> None)
+
 (** Cases smaller than [case] by one step, those that save most first. *)
 let smaller case =
   (match case.asks with
@@ -281,7 +354,10 @@ let smaller case =
       (fun rules -> { case with rules })
       (with_one_smaller
          (fun (r : rule) ->
-           List.map (fun given -> { r with given }) (without_one r.given))
+           List.map
+             (fun given -> { r with given })
+             (without_one r.given
+             @ with_one_smaller (simpler_condition case.things) r.given))
          case.rules)
   @ List.map
       (fun asks -> { case with asks })

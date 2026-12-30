@@ -30,6 +30,15 @@ type t = {
   unk : O.unknown list U.Keyed.t;
       (** facts some rule might conclude, but on conditions not known *)
   disputed : dispute U.Keyed.t;  (** facts shown both true and false *)
+  unshown : O.unknown list U.Keyed.t;
+      (** facts some rule might show false, but on conditions that cannot be
+          worked out *)
+  unshown_true : O.unknown list U.Keyed.t;
+      (** facts known to be false that some rule might show true, but on such
+          conditions *)
+  unchecked : O.unknown list U.Keyed.t;
+      (** facts shown, of which it cannot be worked out whether the opposite is
+          shown too *)
   leaning : dispute U.Keyed.t;
       (** facts reached only through a disputed one, and which *)
   mutable telling : bool;
@@ -37,6 +46,9 @@ type t = {
           where it is wanted true, and as false where it is wanted false *)
   unreadable : (string, O.unknown) Hashtbl.t;
       (** predicates whose absence cannot be read as false, and why *)
+  unevaluated : (string * bool, O.unknown) Hashtbl.t;
+      (** predicates of which not every fact true, or with [false] not every
+          fact false, can be worked out from facts alone, and why *)
   settled : (string, unit) Hashtbl.t;
       (** predicates with every fact that can be derived of them derived *)
   matches : fact list U.Keyed.t;  (** those that match a pattern *)
@@ -148,9 +160,20 @@ let depends m p =
         let reads =
           List.concat_map
             (fun (r : rule) ->
-              List.filter_map
+              List.concat_map
+                (fun (c : condition) -> List.map fst (Logic.reads c.test))
+                r.given)
+            rules
+        in
+        let gone_through =
+          List.concat_map
+            (fun (r : rule) ->
+              List.concat_map
                 (fun (c : condition) ->
-                  match c.atom with Holds f -> Some f.pred | _ -> None)
+                  List.filter_map
+                    (function
+                      | Named s -> Some (O.Complete_sort s) | Value _ -> None)
+                    (sorts_gone_through c.test))
                 r.given)
             rules
         in
@@ -160,11 +183,8 @@ let depends m p =
               let bound =
                 List.fold_left term_vars []
                   (List.concat_map
-                     (fun (c : condition) ->
-                       match c with
-                       | { wanted = true; atom = Holds f } -> f.args
-                       | _ -> [])
-                     r.given)
+                     (fun (f : fact) -> f.args)
+                     (Ruling_out.positives r))
               in
               List.filter_map
                 (fun (v : var) ->
@@ -174,21 +194,18 @@ let depends m p =
                     ->
                       Some (O.Complete_sort s)
                   | _ -> None)
-                (List.fold_left
-                   (fun acc f -> List.fold_left term_vars acc (terms_of f))
-                   []
-                   (Atom (Holds r.conclude.about)
-                   :: List.map (fun (c : condition) -> Atom c.atom) r.given)))
+                (rule_vars r))
             rules
         in
-        go (union seen (O.Complete_pred q :: sorts)) (rest @ reads)
+        go
+          (union seen ((O.Complete_pred q :: sorts) @ gone_through))
+          (rest @ reads)
   in
   go [] [ p ]
 
 (** {2 Rules} *)
 
 let positives = Ruling_out.positives
-let rule_vars = Ruling_out.rule_vars
 
 let rec has_function m = function
   | Apply (f, ts) -> (
@@ -294,11 +311,12 @@ let stood_for m d ({ pred; args } : fact) keys =
 let keys table = U.Keyed.fold (fun k _ acc -> k :: acc) table []
 
 (** The facts that may be true: all but those known to be false. *)
-let possible m = keys m.pos @ keys m.unk @ keys m.leaning @ keys m.disputed
+let possible m =
+  keys m.pos @ keys m.unk @ keys m.leaning @ keys m.disputed @ keys m.unchecked
 
 let may_be_true m k =
   U.Keyed.mem m.pos k || U.Keyed.mem m.unk k || U.Keyed.mem m.leaning k
-  || U.Keyed.mem m.disputed k
+  || U.Keyed.mem m.disputed k || U.Keyed.mem m.unchecked k
 
 (** Every value [f] or a known fact, true or false, puts where its outermost
     bound variable stands. An example among them settles the answer even where
@@ -355,13 +373,28 @@ let is_closed f =
 let predicate_over m sort =
   List.find_opt (fun p -> List.mem sort p.over) m.theory.signature.preds
 
-let rec eval m f : r =
+let opposite = function T -> F | F -> T | t -> t
+
+(** [g] of each in turn, up to the first that [settles] it all. *)
+let up_to settles g xs =
+  let rec go done_ = function
+    | [] -> Ok (List.rev done_)
+    | x :: rest ->
+        let y = g x in
+        if settles y then Error y else go (y :: done_) rest
+  in
+  go [] xs
+
+(** The truth of a closed formula, and why. [want], true or false, matters only
+    in the first pass: a fact shown both true and false counts there as what
+    would make the whole what is wanted, so that what can be shown is found. *)
+let rec ev want m f : r =
   match f with
   | Atom (Holds { pred; args }) -> (
       match List.map (norm m) args with
       | exception Unresolved t -> unknown [ No_value t ]
       | args' ->
-          let r = lookup m (pred, args') in
+          let r = lookup want m (pred, args') in
           if args' = args || r.truth = U || r.truth = B then r
           else known r.truth f (From_parts [ deriv r ]) r.rests)
   | Atom (Equal (a, b)) -> (
@@ -371,17 +404,17 @@ let rec eval m f : r =
   | Atom (Less (a, b)) -> order m f a b (fun c -> c < 0)
   | Atom (At_most (a, b)) -> order m f a b (fun c -> c <= 0)
   | Not g -> (
-      let r = match told_false m g with Some r -> r | None -> eval m g in
+      let r = ev (opposite want) m g in
       match r.truth with
       | U | B -> r
       | t -> known (if t = T then F else T) f (From_parts [ deriv r ]) r.rests)
-  | And gs -> junction m f gs F
-  | Or gs -> junction m f gs T
+  | And gs -> junction want m f gs F
+  | Or gs -> junction want m f gs T
   | Implies (a, b) -> (
-      let ra = eval m a in
+      let ra = ev (opposite want) m a in
       if ra.truth = F then known T f (From_parts [ deriv ra ]) ra.rests
       else
-        let rb = eval m b in
+        let rb = ev want m b in
         if rb.truth = T then known T f (From_parts [ deriv rb ]) rb.rests
         else
           match hindrance [ ra; rb ] with
@@ -391,7 +424,7 @@ let rec eval m f : r =
                 (From_parts [ deriv ra; deriv rb ])
                 (union ra.rests rb.rests))
   | Iff (a, b) -> (
-      let ra = eval m a and rb = eval m b in
+      let ra, rb = sides want m a b in
       match hindrance [ ra; rb ] with
       | Some r -> r
       | None ->
@@ -400,8 +433,24 @@ let rec eval m f : r =
             f
             (From_parts [ deriv ra; deriv rb ])
             (union ra.rests rb.rests))
-  | Forall (b, body) -> quantified m f b body F
-  | Exists (b, body) -> quantified m f b body T
+  | Forall (b, body) -> quantified want m f b body F
+  | Exists (b, body) -> quantified want m f b body T
+
+(** The two sides of "if and only if": each counts both ways, so where a fact
+    may be taken either way every pair is tried. *)
+and sides want m a b =
+  let as_it_is = (ev T m a, ev T m b) in
+  if not m.telling then as_it_is
+  else
+    let fits ((ra : r), (rb : r)) =
+      hindrance [ ra; rb ] = None && ra.truth = rb.truth = (want = T)
+    in
+    let others () =
+      let a' = ev F m a and b' = ev F m b in
+      [ (a', b'); (fst as_it_is, b'); (a', snd as_it_is) ]
+    in
+    if fits as_it_is then as_it_is
+    else Option.value ~default:as_it_is (List.find_opt fits (others ()))
 
 and order m f a b holds =
   match (norm m a, norm m b) with
@@ -411,11 +460,10 @@ and order m f a b holds =
 
 (** [decisive] is the truth that settles the whole when one part has it: false
     for and, true for or. *)
-and junction m f gs decisive =
-  let rs = List.map (eval m) gs in
-  match List.find_opt (fun r -> r.truth = decisive) rs with
-  | Some r -> known decisive f (From_parts [ deriv r ]) r.rests
-  | None -> (
+and junction want m f gs decisive =
+  match up_to (fun r -> r.truth = decisive) (ev want m) gs with
+  | Error r -> known decisive f (From_parts [ deriv r ]) r.rests
+  | Ok rs -> (
       match hindrance rs with
       | Some r -> r
       | None ->
@@ -425,12 +473,16 @@ and junction m f gs decisive =
             (From_parts (List.map deriv rs))
             (List.fold_left (fun a r -> union a r.rests) [] rs))
 
-and quantified m f b body decisive =
+and quantified want m f b body decisive =
   let over things complete =
-    let rs = List.map (fun x -> (x, eval m (instantiate x body))) things in
-    match List.find_opt (fun (_, r) -> r.truth = decisive) rs with
-    | Some (x, r) -> known decisive f (Instance (x, deriv r)) r.rests
-    | None -> (
+    match
+      up_to
+        (fun (_, r) -> r.truth = decisive)
+        (fun x -> (x, ev want m (instantiate x body)))
+        things
+    with
+    | Error (x, r) -> known decisive f (Instance (x, deriv r)) r.rests
+    | Ok rs -> (
         let unknowns = List.concat_map (fun (_, r) -> r.why) rs in
         match (complete, hindrance (List.map snd rs)) with
         | Error why, _ -> unknown (why @ unknowns)
@@ -448,7 +500,8 @@ and quantified m f b body decisive =
         (List.assoc s m.known.things)
         (if List.mem s m.known.open_sorts then Error [ O.Open_sort s ]
          else Ok [ O.Complete_sort s ])
-  | sort when is_closed body && some_thing m sort <> None ->
+  | sort when is_closed (Transform.simplify body) && some_thing m sort <> None
+    ->
       (* The variable does not stand in it: any one thing will do. *)
       over (Option.to_list (some_thing m sort)) (Ok [])
   | sort -> (
@@ -459,7 +512,8 @@ and quantified m f b body decisive =
         O.Not_bounded
           { variable = b.hint; sort; such_as = predicate_over m sort }
       in
-      let e = extent m nothing 0 settling in
+      let wanted = if want = decisive then T else F in
+      let e = extent wanted m nothing 0 settling in
       match e.within with
       | Some (xs, rests) -> over xs (Ok rests)
       | None ->
@@ -472,11 +526,11 @@ and quantified m f b body decisive =
 
 (** Where [f], in negation normal form, could be true as bound variable [d]
     varies. [nothing] is the reason given where nothing bounds it. *)
-and extent m nothing d f =
+and extent want m nothing d f =
   let none = not_bounded [ nothing ] in
   match f with
   | _ when is_closed f -> (
-      let r = eval m f in
+      let r = ev want m f in
       match r.truth with
       | F -> within [] r.rests
       | T | B -> { none with always = true }
@@ -493,9 +547,12 @@ and extent m nothing d f =
         match absent m (opened m a) with
         | Some (_, rests) -> bounded rests
         | None -> (
-            match Hashtbl.find_opt m.unreadable a.pred with
-            | Some why -> not_bounded [ why ]
-            | None -> bounded (depends m a.pred))
+            match
+              (Hashtbl.find_opt m.unreadable a.pred, never m (opened m a))
+            with
+            | None, _ -> bounded (depends m a.pred)
+            | Some _, Some rests -> bounded rests
+            | Some why, None -> not_bounded [ why ])
         | exception Unresolved t -> not_bounded [ No_value t ])
   | Atom (Equal (x, y)) when x = y -> { none with always = true }
   | Atom (Equal (x, y)) -> (
@@ -506,7 +563,7 @@ and extent m nothing d f =
           | x -> within [ x ] []
           | exception Unresolved t -> not_bounded [ No_value t ]))
   | And gs -> (
-      let es = List.map (extent m nothing d) gs in
+      let es = List.map (extent want m nothing d) gs in
       match List.find_opt (fun e -> e.within <> None) es with
       | Some e -> e
       | None ->
@@ -524,7 +581,7 @@ and extent m nothing d f =
             always = List.for_all (fun e -> e.always) es;
           })
   | Or gs ->
-      let es = List.map (extent m nothing d) gs in
+      let es = List.map (extent want m nothing d) gs in
       if List.for_all (fun e -> e.within <> None) es then
         let parts = List.filter_map (fun e -> e.within) es in
         within
@@ -537,35 +594,21 @@ and extent m nothing d f =
           always = List.exists (fun e -> e.always) es;
         }
   | Exists (b, g) ->
-      let e = extent m nothing (d + 1) g in
+      let e = extent want m nothing (d + 1) g in
       { e with always = e.always && some_thing m b.ranges_over <> None }
   | Forall (b, g) ->
       (* Over nothing, "for every" is true whatever [d] is. *)
-      let e = extent m nothing (d + 1) g in
+      let e = extent want m nothing (d + 1) g in
       if some_thing m b.ranges_over <> None then e
       else { none with always = e.always }
   | _ -> none
 
-(** In the first pass, a fact shown false counts as false where it is wanted so,
-    even if it is shown true as well. *)
-and told_false m = function
-  | Atom (Holds { pred; args }) when m.telling -> (
-      match List.map (norm m) args with
-      | exception Unresolved _ -> None
-      | args ->
-          Option.map
-            (fun (e : entry) ->
-              {
-                truth = F;
-                d = Some e.d;
-                rests = e.rests;
-                why = [];
-                about = None;
-              })
-            (U.Keyed.find_opt m.neg (pred, args)))
-  | _ -> None
+(** Whether [p] belongs to the circle of rules being worked out. *)
+and in_the_making m p =
+  (not (Hashtbl.mem m.settled p)) && not (List.mem p m.known.open_preds)
 
-and lookup m key =
+(** A fact, from those worked out. *)
+and lookup want m key =
   let shown truth (e : entry) =
     { truth; d = Some e.d; rests = e.rests; why = []; about = None }
   in
@@ -574,29 +617,48 @@ and lookup m key =
     match found with Some r -> r | None -> otherwise ()
   in
   let- () = Option.map both (U.Keyed.find_opt m.disputed key) in
+  let- () =
+    Option.map
+      (fun why -> unknown (O.Not_checked (fact_formula key) :: why))
+      (U.Keyed.find_opt m.unchecked key)
+  in
+  let false_ () = Option.map (shown F) (U.Keyed.find_opt m.neg key) in
+  let- () = if m.telling && want = F then false_ () else None in
   let- () = Option.map (shown T) (U.Keyed.find_opt m.pos key) in
-  let- () = Option.map (shown F) (U.Keyed.find_opt m.neg key) in
+  let- () = false_ () in
   let- () = Option.map unknown (U.Keyed.find_opt m.unk key) in
   let- () = Option.map both (U.Keyed.find_opt m.leaning key) in
   match Hashtbl.find_opt m.unreadable p with
   | Some why when m.stopped -> unknown [ why ]
   | None when m.stopped -> unknown [ O.Search_stopped Facts ]
   | None when m.truth_only -> known F (fact_formula key) Not_derivable []
+  | Some _ when m.truth_only && in_the_making m p ->
+      (* Nothing shows it so far. If that stays so, whether it is false is asked
+         once its circle of rules is worked out ([readability]). *)
+      known F (fact_formula key) Not_derivable []
   | unreadable -> (
-      match absent m { pred = p; args = snd key } with
+      let fa : fact = { pred = p; args = snd key } in
+      match absent m fa with
       | Some (a, rests) -> known F (fact_formula key) (Ruled_out a) rests
       | None -> (
-          match unreadable with
-          | Some why -> unknown [ why ]
-          | None -> known F (fact_formula key) Not_derivable (depends m p)))
+          match (unreadable, never m fa) with
+          | None, _ -> known F (fact_formula key) Not_derivable (depends m p)
+          | Some _, Some rests -> known F (fact_formula key) Not_derivable rests
+          | Some why, None -> unknown [ why ]))
 
 (** {2 Ruling out (L12)} *)
 
 (** Why nothing more matching a pattern is true, from the facts worked out. *)
-and absent m fa =
+and absent m fa = ruling_out m Ruling_out.absent fa
+
+(** Whether nothing more is, where why takes too long to say. *)
+and never m fa = ruling_out m Ruling_out.never fa
+
+and ruling_out : 'a. t -> (Ruling_out.source -> fact -> 'a) -> fact -> 'a =
+ fun m ask fa ->
   let truth_only = m.truth_only in
   m.truth_only <- false;
-  let found = Ruling_out.absent (source m) fa in
+  let found = ask (source m) fa in
   m.truth_only <- truth_only;
   found
 
@@ -614,7 +676,7 @@ and source m : Ruling_out.source =
     instances = (fun fa -> Some (instances m fa));
     why_false =
       (fun f ->
-        let r = eval m f in
+        let r = ev T m f in
         if r.truth = F then Some (deriv r, r.rests) else None);
     state = m.ruling;
   }
@@ -654,14 +716,15 @@ and instances m (fa : fact) =
         U.Keyed.replace m.matches key found;
         found
 
+let eval m f = ev T m f
+
 (** {1 Working out the rules} *)
 
-(** Why a rule cannot find every instance that might fire, if it cannot. *)
-let obstacle m (r : rule) =
+(** Why a rule cannot find every instance that might fire, if it cannot.
+    [unread] says why not every fact of a predicate is known, if so. *)
+let obstacle m unread (r : rule) =
   let pos = positives r in
-  match
-    List.find_map (fun (f : fact) -> Hashtbl.find_opt m.unreadable f.pred) pos
-  with
+  match List.find_map (fun (f : fact) -> unread f.pred) pos with
   | Some w -> Some w
   | None ->
       if
@@ -687,24 +750,66 @@ let obstacle m (r : rule) =
               | _ -> Some (O.Rule_not_evaluated r.rule_name))
           (rule_vars r)
 
+(** What a rule reads, by way of "for every" or "for some", of the circle of
+    rules that its conclusion belongs to. *)
+let read_in_circle m (r : rule) =
+  let head = (r.conclude.about.pred, r.conclude.positive) in
+  let circle =
+    Option.value ~default:[] (List.find_opt (List.mem head) m.strata)
+  in
+  List.concat_map
+    (fun (c : condition) ->
+      match c.test with
+      | Atom _ -> []
+      | _ ->
+          List.filter
+            (fun (p, helps) -> List.mem (p, helps) circle)
+            (reads (wants c)))
+    r.given
+
 (** A predicate's absence reads as false unless it is open or a rule that
-    concludes it cannot be worked out in full. *)
+    concludes it cannot be worked out in full. Nor where a "for every" in a rule
+    leads round to one of these: while they are worked out together, what is not
+    known of the one does not reach the other. *)
 let readability m =
   List.iter
     (fun p -> Hashtbl.replace m.unreadable p (O.Open_pred p))
     m.known.open_preds;
+  let either found others table =
+    match found with
+    | Some _ -> found
+    | None -> List.find_map (Hashtbl.find_opt table) others
+  in
   let changed = ref true in
   while !changed do
     changed := false;
     List.iter
       (fun (r : rule) ->
-        let p = r.conclude.about.pred in
-        if r.conclude.positive && not (Hashtbl.mem m.unreadable p) then
-          match obstacle m r with
-          | Some w ->
-              Hashtbl.replace m.unreadable p w;
+        let p = r.conclude.about.pred and around = read_in_circle m r in
+        (if r.conclude.positive && not (Hashtbl.mem m.unreadable p) then
+           match
+             either
+               (obstacle m (Hashtbl.find_opt m.unreadable) r)
+               (List.filter_map
+                  (fun (q, t) -> if t then Some q else None)
+                  around)
+               m.unreadable
+           with
+           | Some w ->
+               Hashtbl.replace m.unreadable p w;
+               changed := true
+           | None -> ());
+        let node = (p, r.conclude.positive) in
+        if not (Hashtbl.mem m.unevaluated node) then
+          match
+            either
+              (obstacle m (fun q -> Hashtbl.find_opt m.unevaluated (q, true)) r)
+              around m.unevaluated
+          with
+          | Some w when O.of_method w ->
+              Hashtbl.replace m.unevaluated node w;
               changed := true
-          | None -> ())
+          | _ -> ())
       m.theory.rules
   done
 
@@ -719,20 +824,17 @@ let edges m =
     (fun (r : rule) ->
       let head = (r.conclude.about.pred, r.conclude.positive) in
       List.concat_map
-        (fun (c : condition) ->
-          match c with
-          | { wanted = true; atom = Holds f } ->
-              [ (head, (f.pred, true), true, r) ]
-          | { wanted = false; atom = Holds f } ->
-              (* An open predicate's absence is never read as false, so reading
-                 it cannot go round a cycle unsoundly; it must still be worked
-                 out first. *)
-              [
-                (head, (f.pred, false), true, r);
-                (head, (f.pred, true), List.mem f.pred m.known.open_preds, r);
-              ]
-          | _ -> [])
-        r.given)
+        (fun (p, helps) ->
+          if helps then [ (head, (p, true), true, r) ]
+          else
+            (* An open predicate's absence is never read as false, so reading it
+               cannot go round a cycle unsoundly; it must still be worked out
+               first. *)
+            [
+              (head, (p, false), true, r);
+              (head, (p, true), List.mem p m.known.open_preds, r);
+            ])
+        (List.concat_map (fun c -> Logic.reads (wants c)) r.given))
     m.theory.rules
 
 (** Strongly connected components, each after those it depends on. *)
@@ -795,7 +897,7 @@ let rec match_term m s p g =
 
 let count m =
   U.Keyed.length m.pos + U.Keyed.length m.neg + U.Keyed.length m.unk
-  + U.Keyed.length m.leaning
+  + U.Keyed.length m.unshown + U.Keyed.length m.leaning
 
 (** Fires every instance of [r] once against the facts in [seen]. Gives whether
     anything new was derived. *)
@@ -837,11 +939,7 @@ let fire m seen (r : rule) =
         let tried truth_only =
           m.truth_only <- truth_only;
           let rs =
-            List.map
-              (fun (c : condition) ->
-                let f = if c.wanted then Atom c.atom else Not (Atom c.atom) in
-                eval m (substitute s f))
-              r.given
+            List.map (fun c -> eval m (substitute s (wants c))) r.given
           in
           m.truth_only <- false;
           rs
@@ -876,21 +974,32 @@ let fire m seen (r : rule) =
                     rests = List.fold_left (fun a x -> union a x.rests) [] rs;
                   }))
             else if
-              r.conclude.positive
-              && (not (List.exists (fun x -> x.truth = F) rs))
-              && (not (U.Keyed.mem m.pos key))
-              && not (U.Keyed.mem m.neg key)
+              (not (List.exists (fun x -> x.truth = F) rs))
+              && not (U.Keyed.mem table key)
             then
-              match hindrance rs with
-              | Some { truth = B; about = Some dispute; _ } ->
-                  if not (U.Keyed.mem m.leaning key) then
-                    U.Keyed.replace m.leaning key dispute
-              | Some r ->
-                  let old =
-                    Option.value ~default:[] (U.Keyed.find_opt m.unk key)
-                  in
-                  U.Keyed.replace m.unk key (union old r.why)
-              | None -> ()))
+              let note table why =
+                let old =
+                  Option.value ~default:[] (U.Keyed.find_opt table key)
+                in
+                U.Keyed.replace table key (union old why)
+              in
+              if (not r.conclude.positive) || U.Keyed.mem m.neg key then
+                match
+                  List.filter O.of_method
+                    (List.concat_map (fun (x : r) -> x.why) rs)
+                with
+                | [] -> ()
+                | why ->
+                    note
+                      (if r.conclude.positive then m.unshown_true else m.unshown)
+                      why
+              else
+                match hindrance rs with
+                | Some { truth = B; about = Some dispute; _ } ->
+                    if not (U.Keyed.mem m.leaning key) then
+                      U.Keyed.replace m.leaning key dispute
+                | Some r -> note m.unk r.why
+                | None -> ()))
     instances;
   !changed
 
@@ -901,15 +1010,20 @@ let saturate m (component : node list) =
         List.mem (r.conclude.about.pred, r.conclude.positive) component)
       m.theory.rules
   in
-  let mine (p, _) = List.mem (p, true) component in
-  let of_mine table =
+  let of_mine ?(positive = true) table =
+    let mine (p, _) = List.mem (p, positive) component in
     List.sort compare
       (U.Keyed.fold
          (fun k x acc -> if mine k then (k, x) :: acc else acc)
          table [])
   in
   (* What is not known, and what is reached only through a disputed fact. *)
-  let unsure () = (of_mine m.unk, List.map fst (of_mine m.leaning)) in
+  let unsure () =
+    ( of_mine m.unk,
+      List.map fst (of_mine m.leaning),
+      of_mine ~positive:false m.unshown,
+      of_mine m.unshown_true )
+  in
   let round () =
     let seen = Hashtbl.create 16 in
     let add (p, args) _ =
@@ -921,6 +1035,12 @@ let saturate m (component : node list) =
   in
   let clear () =
     List.iter (fun (k, _) -> U.Keyed.remove m.unk k) (of_mine m.unk);
+    List.iter
+      (fun (k, _) -> U.Keyed.remove m.unshown k)
+      (of_mine ~positive:false m.unshown);
+    List.iter
+      (fun (k, _) -> U.Keyed.remove m.unshown_true k)
+      (of_mine m.unshown_true);
     List.iter (fun (k, _) -> U.Keyed.remove m.leaning k) (of_mine m.leaning)
   in
   (* First every fact, true or false. *)
@@ -956,10 +1076,14 @@ let build ?(limit = 100_000) (theory : theory) (known : Interpretation.t) =
           pos = U.Keyed.create 64;
           neg = U.Keyed.create 64;
           unk = U.Keyed.create 16;
+          unshown = U.Keyed.create 16;
+          unshown_true = U.Keyed.create 16;
+          unchecked = U.Keyed.create 16;
           disputed = U.Keyed.create 16;
           leaning = U.Keyed.create 16;
           telling = false;
           unreadable = Hashtbl.create 16;
+          unevaluated = Hashtbl.create 16;
           settled = Hashtbl.create 16;
           listed = Hashtbl.create 16;
           matches = U.Keyed.create 64;
@@ -1052,23 +1176,68 @@ let build ?(limit = 100_000) (theory : theory) (known : Interpretation.t) =
 (** Forgets all but the facts, true and false. *)
 let forget_unsure m =
   U.Keyed.reset m.unk;
+  U.Keyed.reset m.unshown;
+  U.Keyed.reset m.unshown_true;
   U.Keyed.reset m.leaning;
-  U.Keyed.reset m.ruling.absences;
+  Ruling_out.forget m.ruling;
   U.Keyed.reset m.matches;
   Hashtbl.reset m.listed;
   Hashtbl.reset m.settled
 
 (** Saturates every component. A fact may be shown false only after others were
     left not known, or leaning on a dispute, because of it: then once more,
-    knowing it. *)
+    knowing it. A "for every" in a rule reads facts that are not known without
+    their being noted as such, so there any fact newly shown false will do. *)
 let rec saturate_all m =
+  let before = U.Keyed.length m.neg in
   List.iter (saturate m) m.strata;
   let late table =
     U.Keyed.fold (fun k _ found -> found || U.Keyed.mem m.neg k) table false
   in
-  if (not m.stopped) && (late m.unk || late m.leaning) then (
+  let unnoted () =
+    U.Keyed.length m.neg > before
+    && U.Keyed.length m.unk + U.Keyed.length m.leaning > 0
+    && List.exists
+         (fun (r : rule) ->
+           List.exists
+             (fun (c : condition) ->
+               match c.test with Atom _ -> false | _ -> true)
+             r.given)
+         m.theory.rules
+  in
+  if (not m.stopped) && (late m.unk || late m.leaning || unnoted ()) then (
     forget_unsure m;
     saturate_all m)
+
+(** Facts shown one way, where whether they are shown the other way too cannot
+    be worked out. *)
+let find_unchecked m =
+  let concluded = List.map (fun (r : rule) -> r.conclude) m.theory.rules in
+  let look shown other ~positive =
+    let why ((p, _) as k) =
+      List.filter O.of_method
+        (Option.value ~default:[] (U.Keyed.find_opt other k)
+        @ Option.to_list (Hashtbl.find_opt m.unevaluated (p, positive))
+        @
+        if
+          m.stopped
+          && List.exists
+               (fun (c : conclusion) ->
+                 c.positive = positive && c.about.pred = p)
+               concluded
+        then [ O.Search_stopped Facts ]
+        else [])
+    in
+    U.Keyed.iter
+      (fun k _ ->
+        if not (U.Keyed.mem m.disputed k) then
+          match why k with
+          | [] -> ()
+          | why -> U.Keyed.replace m.unchecked k (List.sort_uniq compare why))
+      shown
+  in
+  look m.pos m.unshown ~positive:false;
+  look m.neg m.unshown_true ~positive:true
 
 (** Derives every fact, from the stated ones up, the first time it is asked for.
 *)
@@ -1085,7 +1254,8 @@ let work_out m =
         | Some n -> U.Keyed.replace m.disputed k (p, n)
         | None -> ())
       m.pos;
-    if U.Keyed.length m.disputed > 0 then (
+    find_unchecked m;
+    if U.Keyed.length m.disputed > 0 || U.Keyed.length m.unchecked > 0 then (
       (* Again, this time leaning on no disputed fact (L15). *)
       let stopped = m.stopped in
       m.stopped <- false;

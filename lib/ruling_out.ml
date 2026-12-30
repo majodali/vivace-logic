@@ -19,10 +19,30 @@ type state = {
   mutable path : key list;  (** patterns being ruled out, innermost first *)
   mutable assumed : key list;  (** those of [path] referred back to *)
   mutable steps : int;  (** taken in ruling out the outermost *)
+  too_long : unit U.Keyed.t;  (** patterns that took too many *)
+  never : O.assumption list option U.Keyed.t;
+      (** patterns of which it is decided, without saying why, whether nothing
+          can show more, and what that rests on *)
+  mutable deciding : (key * (O.absence * O.assumption list)) list option;
+      (** while that is being decided: patterns ruled out if all being ruled out
+          are, newest first *)
 }
 
 let fresh_state () =
-  { absences = U.Keyed.create 64; path = []; assumed = []; steps = 0 }
+  {
+    absences = U.Keyed.create 64;
+    path = [];
+    assumed = [];
+    steps = 0;
+    too_long = U.Keyed.create 16;
+    never = U.Keyed.create 16;
+    deciding = None;
+  }
+
+let forget st =
+  U.Keyed.reset st.absences;
+  U.Keyed.reset st.too_long;
+  U.Keyed.reset st.never
 
 type source = {
   theory : theory;
@@ -44,22 +64,17 @@ exception Too_many_steps
 
 (** Steps taken to say why one fact is absent, before settling for saying only
     that it is. *)
-let most_steps = 5_000
+let most_steps = 1_000
 
 let union a b = List.sort_uniq compare (a @ b)
 
 let positives (r : rule) =
   List.filter_map
     (fun (c : condition) ->
-      match c with { wanted = true; atom = Holds f } -> Some f | _ -> None)
+      match c with
+      | { wanted = true; test = Atom (Holds f) } -> Some f
+      | _ -> None)
     r.given
-
-let rule_vars (r : rule) =
-  let fs =
-    Atom (Holds r.conclude.about)
-    :: List.map (fun (c : condition) -> Atom c.atom) r.given
-  in
-  List.fold_left (fun acc f -> List.fold_left term_vars acc (terms_of f)) [] fs
 
 (** [None] where it cannot be ruled out, or took too many steps. *)
 let rec absent src (fa : fact) =
@@ -72,7 +87,43 @@ let rec absent src (fa : fact) =
     try ruled_out src fa
     with Too_many_steps ->
       st.path <- [];
+      U.Keyed.replace st.too_long (U.variant fa) ();
       None)
+
+(** Whether nothing can show more of a pattern than is known, where saying why
+    took too long, and what that rests on. To say why, a pattern is ruled out
+    anew on each way to it; to decide, once is enough. All those ruled out
+    together stand or fall together: if none of them needs another to be true,
+    none is ever derived. *)
+and never src (fa : fact) =
+  let st = src.state in
+  let key = U.variant fa in
+  if st.path <> [] || not (U.Keyed.mem st.too_long key) then None
+  else
+    match U.Keyed.find_opt st.never key with
+    | Some decided -> decided
+    | None ->
+        st.steps <- 0;
+        st.assumed <- [];
+        st.deciding <- Some [];
+        let found =
+          try ruled_out src fa
+          with Too_many_steps ->
+            st.path <- [];
+            None
+        in
+        let together = Option.value ~default:[] st.deciding in
+        st.deciding <- None;
+        let decided =
+          Option.map
+            (fun _ ->
+              List.fold_left (fun acc (_, (_, r)) -> union acc r) [] together)
+            found
+        in
+        if decided <> None then
+          List.iter (fun (k, _) -> U.Keyed.replace st.never k decided) together;
+        U.Keyed.replace st.never key decided;
+        decided
 
 and ruled_out src fa =
   let st = src.state in
@@ -86,31 +137,46 @@ and ruled_out src fa =
   | None -> (
       match src.instances fa with
       | None -> None
-      | Some but ->
+      | Some but -> (
           if List.mem key st.path then (
             st.assumed <- key :: st.assumed;
             Some ({ O.pattern = fa; but; ways = None }, []))
-          else (
-            st.steps <- st.steps + 1;
-            if st.steps > most_steps then raise Too_many_steps;
-            let outer = st.assumed and path = st.path in
-            st.assumed <- [];
-            st.path <- key :: path;
-            let found =
-              match each_rule_fails src fa but with
-              | ways, rests ->
-                  Some
-                    ( { O.pattern = fa; but; ways = Some ways },
-                      union [ O.Complete_pred fa.pred ] rests )
-              | exception Not_ruled_out -> None
-            in
-            st.path <- path;
-            (* What leans on a pattern still being ruled out holds only with it. *)
-            let leans = List.filter (( <> ) key) st.assumed in
-            if leans = [] || found = None then
-              U.Keyed.replace st.absences key found;
-            st.assumed <- List.sort_uniq compare (leans @ outer);
-            found))
+          else
+            match (st.deciding, U.Keyed.mem st.too_long key) with
+            | Some together, _ when List.mem_assoc key together ->
+                List.assoc_opt key together
+            | None, true -> raise Too_many_steps
+            | before, _ ->
+                st.steps <- st.steps + 1;
+                if st.steps > most_steps then raise Too_many_steps;
+                let outer = st.assumed and path = st.path in
+                st.assumed <- [];
+                st.path <- key :: path;
+                let found =
+                  match each_rule_fails src fa but with
+                  | ways, rests ->
+                      Some
+                        ( { O.pattern = fa; but; ways = Some ways },
+                          union [ O.Complete_pred fa.pred ] rests )
+                  | exception Not_ruled_out -> None
+                in
+                st.path <- path;
+                (* What leans on a pattern still being ruled out holds only with
+                   it. *)
+                let leans = List.filter (( <> ) key) st.assumed in
+                (match (before, found) with
+                | None, _ ->
+                    if leans = [] || found = None then
+                      U.Keyed.replace st.absences key found
+                | Some _, Some found ->
+                    st.deciding <-
+                      Option.map (fun l -> (key, found) :: l) st.deciding
+                | Some _, None ->
+                    (* What was ruled out meanwhile may have leaned on it. *)
+                    st.deciding <- before;
+                    U.Keyed.replace st.absences key None);
+                st.assumed <- List.sort_uniq compare (leans @ outer);
+                found))
 
 and each_rule_fails src fa but =
   let rests = ref [] in
@@ -134,9 +200,7 @@ and each_rule_fails src fa but =
               let conditions =
                 List.mapi
                   (fun i (c : condition) ->
-                    match substitute ren (Atom c.atom) with
-                    | Atom a -> (i, c.wanted, a)
-                    | _ -> assert false)
+                    (i, c.wanted, substitute ren c.test))
                   r.given
               in
               Some (r.rule_name, fails src but rests ren head conditions s))
@@ -152,8 +216,8 @@ and fails src but rests ren head conditions s =
   if List.exists (fun (f : fact) -> f.args = gives) but then O.Already
   else
     (* Each condition: failing, bounded to some facts, or neither. *)
-    let look (i, wanted, a) =
-      let f = U.apply_formula s (Atom a) in
+    let look (i, wanted, test) =
+      let f = U.apply_formula s test in
       let closed = free_vars f = [] in
       match (f, wanted) with
       | Atom (Holds fa), true when not closed -> (
@@ -194,8 +258,10 @@ and fails src but rests ren head conditions s =
         why
     | Error (Some (i, a, r)) ->
         use r;
-        let _, _, atom = List.find (fun (j, _, _) -> j = i) conditions in
-        let args = match atom with Holds f -> f.args | _ -> assert false in
+        let _, _, test = List.find (fun (j, _, _) -> j = i) conditions in
+        let args =
+          match test with Atom (Holds f) -> f.args | _ -> assert false
+        in
         let others = List.filter (fun (j, _, _) -> j <> i) conditions in
         Matching
           ( i,

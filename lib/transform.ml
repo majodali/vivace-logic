@@ -287,12 +287,7 @@ let rule_formula (r : rule) =
     let a = Atom (Holds r.conclude.about) in
     if r.conclude.positive then a else Not a
   in
-  let conditions =
-    List.map
-      (fun (c : condition) ->
-        if c.wanted then Atom c.atom else Not (Atom c.atom))
-      r.given
-  in
+  let conditions = List.map wants r.given in
   let body =
     match conditions with
     | [] -> conclusion
@@ -308,7 +303,7 @@ let rule_formula (r : rule) =
 let rule_of_clause name (c : clause) =
   let pos = List.filter (fun l -> l.positive) c
   and negs = List.filter (fun l -> not l.positive) c in
-  let given = List.map (fun l -> { wanted = true; atom = l.atom }) in
+  let given = List.map (fun l -> { wanted = true; test = Atom l.atom }) in
   match (pos, negs) with
   | [ { atom = Holds f; _ } ], _ ->
       Ok

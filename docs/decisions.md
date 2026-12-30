@@ -162,3 +162,13 @@ Chosen over merging now, which would rework tested code around a model whose
 purpose is not yet ruled, and over going on with nothing agreed, in which the
 two drift apart. It is M20 there, in place of the "no defined relationship" of
 M15.
+
+## L21. A rule's condition may be a "for every" or "for some" (2026-12-30)
+
+`garden open() if water connected() and (for every bed b: ready(b))`. It stands
+in brackets, which show where it ends, and may have "not" before it. Before, a
+rule had to say it by way of an invented fact, `some bed waits()`, and the
+explanation spoke of that. Rules written before stay as they were. Conditions
+are still joined by "and" alone: for "or", a rule for each. Chosen over making
+the invented fact out of sight, which the explanation would have had to hide,
+and over leaving it to the writer.

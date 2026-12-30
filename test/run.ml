@@ -725,7 +725,7 @@ let () =
     [] [];
 
   print_endline "\nA text read, and what it asks answered:";
-  let _ =
+  let answer name =
     List.fold_left
       (fun (theory, model) (part : Notation.part) ->
         match (part, theory, model) with
@@ -742,15 +742,99 @@ let () =
             (theory, model)
         | _ -> (theory, model))
       (None, None)
-      (read (file "../examples/passport.logic"))
+      (read (file name))
+    |> ignore
   in
+  answer "../examples/passport.logic";
   List.iter
     (fun name ->
       Printf.printf "\n%s:\n" name;
       ignore (read (file ("texts/" ^ name))))
     [
-      "misread.logic"; "misread_known.logic"; "misnamed.logic"; "unsound.logic";
+      "misread.logic";
+      "misread_known.logic";
+      "misnamed.logic";
+      "unsound.logic";
+      "misread_conditions.logic";
+      "unsound_conditions.logic";
     ];
+
+  section "\"For every\" in a rule's conditions (L21)";
+  answer "texts/every.logic";
+  List.iter
+    (fun name ->
+      let parts = read (file ("texts/" ^ name)) in
+      Printf.printf "\n%s: %s\n" name
+        (if List.equal Notation.same parts (read (Notation.write parts)) then
+           "read back the same"
+         else "NOT read back the same"))
+    [ "every.logic"; "circular_conditions.logic" ];
+  let m =
+    match read (file "texts/every.logic") with
+    | Theory { theory; _ } :: Known { known; _ } :: _ -> build theory known
+    | _ -> failwith "expected a theory and what is known"
+  in
+  (* Doctors every step that [fn] knows, all the way down. *)
+  let rec doctored fn (d : Outcome.derivation) : Outcome.derivation =
+    let all = List.map (doctored fn) in
+    let because =
+      match d.because with
+      | By_rule r -> Outcome.By_rule { r with conditions = all r.conditions }
+      | From_parts ds -> From_parts (all ds)
+      | Instance (x, d) -> Instance (x, doctored fn d)
+      | Every_instance xs ->
+          Every_instance (List.map (fun (x, d) -> (x, doctored fn d)) xs)
+      | Ruled_out ({ ways = Some ways; _ } as a) ->
+          let failure = function
+            | Outcome.Fails (i, d) -> Outcome.Fails (i, doctored fn d)
+            | f -> f
+          in
+          let ways = List.map (fun (r, f) -> (r, failure f)) ways in
+          Ruled_out { a with ways = Some ways }
+      | b -> b
+    in
+    fn { d with because }
+  in
+  let tamper what name fn =
+    match Model.evaluate m (holds "can be done" [ c what ]) with
+    | Ok (True a | False a) -> (
+        match
+          Confirm.derivation m.theory m.known (doctored fn a.derivation)
+        with
+        | Ok trusted ->
+            Printf.printf "%s, %s: confirmed, with %d steps taken on trust\n"
+              what name (List.length trusted)
+        | Error f ->
+            Printf.printf "%s, %s: refused, at %s: %s\n" what name
+              (Show.formula f.at) f.says)
+    | _ -> print_endline "unexpected"
+  in
+  print_endline "";
+  tamper "water" "as found" Fun.id;
+  tamper "water" "a task left out" (fun d ->
+      match d.because with
+      | Every_instance (_ :: rest) -> { d with because = Every_instance rest }
+      | _ -> d);
+  tamper "water" "\"for some\" in place of \"for every\"" (fun d ->
+      match (d.claim, d.because) with
+      | Forall (b, f), Every_instance ((x, d') :: _) ->
+          { d with claim = Exists (b, f); because = Instance (x, d') }
+      | _ -> d);
+  tamper "paint" "as found" Fun.id;
+  tamper "paint" "referred back to what is not being ruled out" (fun d ->
+      match d.because with
+      | Ruled_out { ways = None; but; _ } ->
+          let pattern = fact "can be done" [ c "dig" ] in
+          {
+            d with
+            claim = Atom (Holds pattern);
+            because = Ruled_out { pattern; but; ways = None };
+          }
+      | _ -> d);
+  tamper "paint" "a task that is no counterexample" (fun d ->
+      match d.because with
+      | Instance (_, d') -> { d with because = Instance (c "sow", d') }
+      | _ -> d);
 
   section "Faults";
   (match Model.build broken broken_known with

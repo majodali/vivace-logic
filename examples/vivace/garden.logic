@@ -16,7 +16,6 @@ facts:
   sown on(bed, date)
   sown(bed)
   ready(bed)
-  some bed waits()
   water connected()
   garden open()
   plumber quotes(whole number)
@@ -33,8 +32,9 @@ rules:
     sown on a day: sown(b) if sown on(b, d)
   for any bed b:
     a bed is ready: ready(b) if dug over(b) and sown(b)
-    a bed waits: some bed waits() if not ready(b)
-  the garden is open: garden open() if water connected() and not some bed waits()
+  # F62, as the gardeners say it.
+  the garden is open: garden open() if water connected()
+    and (for every bed b: ready(b))
 
   # Under "independent", the finisher's own confirmation is no check (F15).
   for any person p and work w, v:
@@ -43,7 +43,8 @@ rules:
     did a part: had a hand in(p, w) if had a hand in(p, v) and part of(v, w)
 
 must hold:
-  # F62, said outright. The rules above have to say it by way of "some bed waits".
+  # The rule says when the garden is open; this, that it is open only then, though
+  # someone states that it is.
   what open means: garden open() if and only if
     (water connected() and (for every bed b: dug over(b) and sown(b)))
   the confirmer is not the finisher: for every person p: for every work w:

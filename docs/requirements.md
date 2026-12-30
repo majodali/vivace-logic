@@ -42,7 +42,8 @@ As OCaml types: `lib/logic.ml`. The other parts of §2 are
   implies, if and only if; for all and there exists, each over a sort.
 - **Rule.** A Horn clause: a conclusion and the conditions it follows
   from. A fact is a rule with no conditions. Every rule is also a
-  formula; not every formula is a rule (L2).
+  formula; not every formula is a rule (L2). A condition may have "not"
+  before it (L9), and may be a "for every" or "for some" (L21).
 - **Constraint.** Any closed formula that must hold. In the first
   increment it is checked, and nothing is derived from it.
 - **Theory.** Declared symbols, with rules and constraints over them.
@@ -166,7 +167,7 @@ known values.
    bounds it, the values that known facts mention are tried for an example or
    counterexample, and otherwise it is unknown.
 3. *Ruled, L12.* "Not derivable" rests on what shows each rule to fail, and
-   the result says how each does. If working that out takes more than 5,000
+   the result says how each does. If working that out takes more than 1,000
    steps, the result falls back to the completeness of the predicate and of
    everything its rules read, with no explanation, and the checker takes it
    on trust. Search explains a "no" the same way (§9, point 4), and reads open
@@ -368,6 +369,8 @@ text is in [examples/passport.logic](../examples/passport.logic).
 - Formulas: `not`, `and`, `or`, `if ... then ...`, `if and only if`, `for every
   person p: ...`, `for some person p: ...`, `true`, `false`; `=`, `!=`, `<`,
   `<=`. Values: `12`, `2027-04-20`, `"text"`.
+- A condition of a rule is a fact or comparison, with "not" or without, or a
+  "for every" or "for some" in brackets (L21).
 - Refused as having two readings: two joining words side by side with no
   brackets, a variable named as a constant or as another variable in reach, a
   heading that stands twice.
@@ -442,10 +445,10 @@ the water, so nobody confirmed who "had a hand in" the work.
 
 **What could not be said, or not well.** For the maintainer:
 
-1. *A rule cannot say "for every".* "The garden is open if every bed is ready"
-   takes two rules and an invented fact, `some bed waits()`, and the
-   explanation speaks of that fact. It is what the writers of Vivace's trials
-   reached for first.
+1. *Ruled, L21.* A rule could not say "for every". "The garden is open if every
+   bed is ready" took two rules and an invented fact, `some bed waits()`, and
+   the explanation spoke of that fact. It is what the writers of Vivace's trials
+   reached for first. The garden now says it outright (§16).
 2. *A theory cannot say that a fact is only worked out.* `garden open()` can be
    stated by hand, and is then true. The constraint that says what open means
    catches it here; without one nothing would.
@@ -457,3 +460,51 @@ the water, so nobody confirmed who "had a hand in" the work.
 Explanations of a "no" give the first condition that fails (L12): why the
 garden is not open names the water, and not also the bed. Asking which beds are
 not ready gives those.
+
+## 16. As built: "for every" in a rule's conditions (2026-12-30)
+
+L21. A condition is a formula: an atom, or a "for every" or "for some" with
+anything inside it (`Logic.condition`). It is evaluated, searched, explained and
+checked as that formula is anywhere else, so nothing new had to be said of what
+it means. What is new is that a rule may now lead back to it:
+
+- *Round again by way of "for every".* `can be done(t) if (for every task u: if
+  needs(t, u) then can be done(u))` is worked out from the facts up. A task that
+  needs nothing can be done, then what needs only that, and so on. Two that need
+  each other never can.
+- *Round again by way of its opposite.* `idle(p) if not (for some person q:
+  idle(q))` is refused, as `p if not p` is, and so is any "for every" or "for
+  some" that would read as false what is still being worked out.
+- Over dates it goes through those that could make a difference (L11).
+- The checker confirms each step, and follows a reference back to a fact being
+  ruled out through "for every" and "for some" too, but not into the conditions
+  of another rule, nor into "if and only if".
+
+`test/texts/every.logic` holds the cases, `examples/vivace/garden.logic` the one
+that asked for it.
+
+**Chosen in building, open to correction.**
+
+1. Only "for every" and "for some" stand in brackets among the conditions.
+   Brackets round "and" or a single fact are refused as not needed, and round
+   "or" with the advice to write a rule for each.
+2. A variable of the rule cannot be used again as the name in a "for every".
+3. Search goes through a "for every" thing by thing only where a rule leads back
+   to it, or where it looks for the opposite of a fact (L15). Elsewhere it looks
+   for one thing of which it is not so, as before.
+4. *A fact is "not known" where it cannot be worked out whether its opposite is
+   shown.* Search did so already where it was stopped (L15). It now does so also
+   where nothing limits a date, and evaluation does the same, which used to give
+   the fact as plainly true or false. A fact whose opposite the application only
+   does not know stays as it is (§8, point 6).
+
+**Corrected on the way,** found by the random properties:
+
+- Facts shown false by way of others shown false, round a circle, are kept in
+  tables, as facts shown true are. Search went through every way round one by
+  one: with six people it could give "unknown" for what is true, and with seven
+  run out of memory.
+- Evaluation decides that nothing can show a fact apart from saying why. It
+  said "unknown" where an open predicate stood in a rule and the reasons took
+  too long.
+- A fault in a formula names a bound variable by its name, not as `?0`.

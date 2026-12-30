@@ -128,7 +128,8 @@ let push_not = function
   | Implies (a, b) -> Some (And [ a; Not b ])
   | Iff (a, b) -> Some (Or [ And [ a; Not b ]; And [ Not a; b ] ])
   | Forall (b, g) -> Some (Exists (b, Not g))
-  | Atom _ | Exists _ -> None
+  | Exists (b, g) -> Some (Forall (b, Not g))
+  | Atom _ -> None
 
 let compare_values at a b =
   match (a, b) with
@@ -149,10 +150,18 @@ let computed c at = function
   | At_most (a, b) -> compare_values at (value c a) (value c b) <= 0
   | Holds _ -> refuse at "a fact is stated or derived, not worked out."
 
+(** [path] holds the patterns ruled out of whose explanation this is part. It
+    goes down through the parts of a formula, and no further: not into the
+    conditions of a rule, nor into "if and only if", where a fact counts both
+    ways. Everywhere else in what shows a condition false, a fact shown false is
+    one that could only help the condition, so none is needed before the first
+    of them is derived, and referring back is sound as it is from one fact to
+    another ([absence]). *)
 let rec check ?(path = []) c trusted (d : O.derivation) =
   let at = d.claim in
-  let sub d = check c trusted d in
-  let expect (d' : O.derivation) claim holds =
+  let outer = path in
+  let sub ?(path = outer) d = check ~path c trusted d in
+  let expect ?path (d' : O.derivation) claim holds =
     if not (same c d'.claim claim) then
       refuse at "a part shows %s where %s is wanted." (Show.formula d'.claim)
         (Show.formula claim);
@@ -161,7 +170,7 @@ let rec check ?(path = []) c trusted (d : O.derivation) =
         (Show.formula d'.claim)
         (if d'.holds then "true" else "false")
         (if holds then "true" else "false");
-    sub d'
+    sub ?path d'
   in
   match d.because with
   | Stated st ->
@@ -213,7 +222,7 @@ let rec check ?(path = []) c trusted (d : O.derivation) =
             (fun i (p : O.derivation) ->
               if i < k - n then
                 match (p.because, p.claim) with
-                | Computed, Atom (Equal _) -> sub p
+                | Computed, Atom (Equal _) -> sub ~path:[] p
                 | _ ->
                     refuse at "rule %S has %d conditions, and %d are shown."
                       rule n k)
@@ -221,11 +230,7 @@ let rec check ?(path = []) c trusted (d : O.derivation) =
           List.iteri
             (fun i (cond : condition) ->
               let p = List.nth conditions (k - n + i) in
-              let want =
-                inst
-                  (if cond.wanted then Atom cond.atom else Not (Atom cond.atom))
-              in
-              expect p want true)
+              expect ~path:[] p (inst (wants cond)) true)
             r.given)
   | Instance (x, p) -> (
       match d.claim with
@@ -319,14 +324,15 @@ let rec check ?(path = []) c trusted (d : O.derivation) =
       | Iff (a, b), h -> (
           match parts with
           | [ pa; pb ] ->
-              expect pa a pa.holds;
-              expect pb b pb.holds;
+              expect ~path:[] pa a pa.holds;
+              expect ~path:[] pb b pb.holds;
               if pa.holds = pb.holds <> h then
                 refuse at "its two sides are %s."
                   (if h then "different" else "alike")
           | [ p ] when h ->
-              if same c p.claim (And [ a; b ]) then expect p (And [ a; b ]) true
-              else expect p (And [ Not a; Not b ]) true
+              if same c p.claim (And [ a; b ]) then
+                expect ~path:[] p (And [ a; b ]) true
+              else expect ~path:[] p (And [ Not a; Not b ]) true
           | _ -> refuse at "two parts are wanted.")
       | Forall (b, body), true -> expect (one ()) (Exists (b, Not body)) false
       | _ -> refuse at "nothing settles it so.")
@@ -369,8 +375,8 @@ and absence path c trusted (a : O.absence) =
               Atom (Holds r.conclude.about)
               :: List.filter_map
                    (fun (k : condition) ->
-                     match k.atom with
-                     | Holds _ when k.wanted -> Some (Atom k.atom)
+                     match k.test with
+                     | Atom (Holds _) when k.wanted -> Some k.test
                      | _ -> None)
                    r.given
             in
@@ -383,14 +389,10 @@ and absence path c trusted (a : O.absence) =
             then
               refuse at "rule %S has a function in it, whose value decides."
                 r.rule_name;
-            let vars =
-              List.fold_left term_vars []
-                (List.concat_map terms_of
-                   (Atom (Holds r.conclude.about)
-                   :: List.map (fun (k : condition) -> Atom k.atom) r.given))
-            in
             let ren =
-              List.map (fun (v : var) -> (v, Var (fresh v.name v.sort))) vars
+              List.map
+                (fun (v : var) -> (v, Var (fresh v.name v.sort)))
+                (rule_vars r)
             in
             let head = List.map (substitute_term ren) r.conclude.about.args in
             match matching [] a.pattern.args head with
@@ -412,9 +414,7 @@ and failure path c trusted (a : O.absence) r ren head s (f : O.failure) =
     match List.nth_opt r.given i with
     | None -> refuse at "rule %S has no condition %d." r.rule_name (i + 1)
     | Some k ->
-        ( k.wanted,
-          map_terms (fun _ t -> apply s (substitute_term ren t)) (Atom k.atom)
-        )
+        (k.wanted, map_terms (fun _ t -> apply s (substitute_term ren t)) k.test)
   in
   match f with
   | Already ->
@@ -434,9 +434,6 @@ and failure path c trusted (a : O.absence) r ren head s (f : O.failure) =
       if d.holds then
         refuse at "a part shows %s true, where it is wanted false."
           (Show.formula d.claim);
-      (* Only a fact ruled out in its turn may refer back: a cycle through a
-         "not" shows nothing. *)
-      let path = match d.because with Ruled_out _ -> path | _ -> [] in
       check ~path c trusted d
   | Matching (i, b, cases) -> (
       match condition i with
