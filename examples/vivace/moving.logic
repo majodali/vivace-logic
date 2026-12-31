@@ -22,6 +22,7 @@ worked out:
   quote(firm, whole number)
   notice day known(home)
   notice in time(home)
+  last day for notice(date)
   within budget(firm)
   booking stands(firm)
 
@@ -37,6 +38,9 @@ rules:
     notice is known: notice day known(h) if notice recorded(h, d)
     notice before the move: notice in time(h) if notice recorded(h, d)
       and d <= 2027-05-01 and moving day(m) and d < m
+  # "Notice at least four weeks before the moving day", as they wanted to say.
+  for any date m:
+    four weeks: last day for notice(28 days before m) if moving day(m)
   for any firm f and date d:
     booked for the day: booking stands(f) if booked(f, d) and moving day(d)
 

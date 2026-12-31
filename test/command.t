@@ -29,7 +29,7 @@ Why, for every answer:
     one expiry: holds
       TRUE
         true: for every traveller t: for every date d: for every date e: if (expires(t, d) and expires(t, e)) then d = e (so for each of ana, ben)
-          true: for every date d: for every date e: if (expires(ana, d) and expires(ana, e)) then d = e (there is nothing to go through)
+          true: for every date d: for every date e: if (expires(ana, d) and expires(ana, e)) then d = e (so whatever date it is)
           true: for every date d: for every date e: if (expires(ben, d) and expires(ben, e)) then d = e (so for each of 2029-03-01)
             true: for every date e: if (expires(ben, 2029-03-01) and expires(ben, e)) then 2029-03-01 = e (so for each of 2029-03-01)
               true: if (expires(ben, 2029-03-01) and expires(ben, 2029-03-01)) then 2029-03-01 = 2029-03-01
@@ -129,6 +129,54 @@ Rules that go on for ever:
         true: num(zero) (by rule "zero")
   
 
+A rule that goes from day to day for ever, and one that ends after 245 days:
+
+  $ vivace-logic texts/endless_days.logic
+  
+  == days ==
+  
+  ask: open(2027-05-03)
+    TRUE
+      true: open(2027-05-03) (by rule "next", with d = 2027-05-02)
+        true: open(2027-05-02) (by rule "next", with d = 2027-05-01)
+          true: open(2027-05-01) (stated)
+  
+  ask: open(2027-04-30)
+    UNKNOWN
+      the search reached its limit of derived facts
+  
+  == days before ==
+  
+  ask: open(2027-05-02)
+    TRUE
+      true: open(2027-05-02) (by rule "next", with d = 2027-05-02)
+        true: open(2027-05-01) (stated)
+  
+  ask: open(2027-04-30)
+    UNKNOWN
+      the search reached its limit of derived facts
+  
+  confirmed by the checker: 2
+  $ vivace-logic texts/season.logic
+  
+  == season ==
+  
+  ask: open(2027-11-01)
+    FALSE
+      false: open(2027-11-01) (not derivable)
+        not by rule "first": a condition fails
+          false: opens on(2027-11-01) (not derivable)
+        not by rule "next", given closes on(2027-10-31): a condition fails
+          false: 2027-10-31 < 2027-10-31 (worked out)
+      resting on: every true "closes on" is known; every true "open" is known; every true "opens on" is known
+  
+  ask: open(2027-02-28)
+    FALSE
+      false: open(2027-02-28) (not derivable)
+      resting on: every true "closes on" is known; every true "open" is known; every true "opens on" is known
+  
+  confirmed by the checker: 2 (resting in part on a search having covered everything: 1)
+
 What cannot be read, or used:
 
   $ vivace-logic texts/misnamed.logic
@@ -222,7 +270,11 @@ beds sown:
     b = Herb Spiral
     no others
   
-  confirmed by the checker: 11 (resting in part on a search having covered everything: 6)
+  ask for any date d: latest sowing day(d)
+    d = 2027-04-10
+    no others
+  
+  confirmed by the checker: 12 (resting in part on a search having covered everything: 6)
 
 That it is open, stated by hand (F21):
 
@@ -282,7 +334,7 @@ Each later day says only what is new, and is given after the days it adds to
   ask for any person p: checked by(opening the garden, p)
     none
   
-  confirmed by the checker: 19 (resting in part on a search having covered everything: 12)
+  confirmed by the checker: 20 (resting in part on a search having covered everything: 12)
 
   $ vivace-logic garden.logic garden-2027-03-22.logic garden-2027-04-07.logic garden-2027-04-08.logic | sed -n '/ 8 April/,$p' | sed -n '/^ask for/,$p'
   ask for any person p: checked by(opening the garden, p)
@@ -292,7 +344,7 @@ Each later day says only what is new, and is given after the days it adds to
   ask for any person p: checked by(opening the garden, p) and not had a hand in(p, opening the garden)
     none
   
-  confirmed by the checker: 28 (resting in part on a search having covered everything: 18)
+  confirmed by the checker: 29 (resting in part on a search having covered everything: 18)
 
 "At most one" (H7), where a new day replaces the old, and what follows from it:
 
@@ -325,6 +377,10 @@ Each later day says only what is new, and is given after the days it adds to
         true: 2027-04-20 < 2027-06-19 (worked out)
       resting on: every true "day recorded" is known
   
+  ask for any date d: last day for notice(d)
+    d = 2027-05-22
+    no others
+  
   ask: booking stands(the removal firm)
     FALSE
       false: booking stands(the removal firm) (not derivable)
@@ -338,7 +394,7 @@ Each later day says only what is new, and is given after the days it adds to
                   true: 2027-03-02 < 2027-05-10 (worked out)
       resting on: every true "booked" is known; every true "day recorded" is known
   
-  confirmed by the checker: 9 (resting in part on a search having covered everything: 4)
+  confirmed by the checker: 11 (resting in part on a search having covered everything: 4)
 
 Two days recorded at once:
 
@@ -385,7 +441,7 @@ Two days recorded at once:
     d = 2027-06-26
     no others
   
-  confirmed by the checker: 13 (resting in part on a search having covered everything: 5)
+  confirmed by the checker: 15 (resting in part on a search having covered everything: 5)
 
 A letter sent, and no day recorded: that the day is known is worked out, and
 does not come with the work (F21):
@@ -416,4 +472,8 @@ does not come with the work (F21):
         not by rule "notice before the move": there is no notice recorded(the flat, d)
       resting on: every true "notice recorded" is known
   
-  confirmed by the checker: 4 (resting in part on a search having covered everything: 2)
+  ask for any date d: last day for notice(d)
+    d = 2027-05-15
+    no others
+  
+  confirmed by the checker: 5 (resting in part on a search having covered everything: 2)

@@ -8,6 +8,7 @@
     worked out itself. The checker ({!Confirm}) shares none of it. *)
 
 open Logic
+open Logic.Counted
 module U = Unify
 module O = Outcome
 

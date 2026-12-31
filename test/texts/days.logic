@@ -1,0 +1,62 @@
+# Dates counted from other dates (L24).
+
+theory festival
+sorts: person
+constants:
+  person: ana, ben
+functions:
+  joined(person): date
+facts:
+  opens on(date)
+  closes on(date)
+  works(person)
+  tickets out(date)
+worked out:
+  last day for tickets(date)
+  open(date)
+  first review(person, date)
+  in time()
+rules:
+  for any date d:
+    tickets: last day for tickets(14 days before d) if opens on(d)
+    first day: open(d) if opens on(d)
+  for any date d, last:
+    day by day: open(1 day after d) if open(d) and closes on(last) and d < last
+    soon enough: in time() if tickets out(d) and opens on(last)
+      and d <= 14 days before last
+  for any person p:
+    review: first review(p, 90 days after joined(p)) if works(p)
+must hold:
+  no day is the day after itself: not (for some date d: d = 1 day after d)
+  a week at most: for every date d: for every date last:
+    if (opens on(d) and closes on(last)) then last <= 6 days after d
+
+known for festival
+things:
+  person: ana, ben
+stated:
+  opens on(2028-02-27)
+  closes on(2028-03-02)
+  tickets out(2028-02-14)
+  works(ana)
+values:
+  joined(ana) = 2027-12-01
+  joined(ben) = 31 days after 2027-12-01
+
+# One way, and the other.
+ask for any date d: last day for tickets(d)
+ask: last day for tickets(2028-02-13)
+ask: last day for tickets(2028-02-14)
+ask: in time()
+ask for any date d: opens on(14 days after d)
+ask for any date d: 2 days after d = 2028-03-01
+# Over the end of a leap February.
+ask for any date d: open(d)
+ask: open(2028-03-03)
+ask: open(3 days before 2028-02-29)
+ask for any person p and date d: first review(p, d)
+# What a function gives is worked out before it is said why not.
+ask: opens on(joined(ana))
+ask: 1 day after joined(ben) = 2028-01-02
+ask: 3 days before 2 days after 2028-03-01 = 1 day before 2028-03-01
+ask: for some date d: for some date e: opens on(d) and closes on(e) and e = 4 days after d

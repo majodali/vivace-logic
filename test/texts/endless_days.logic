@@ -1,0 +1,28 @@
+theory days
+facts:
+  open(date)
+rules:
+  for any date d:
+    next: open(1 day after d) if open(d)
+
+known for days
+stated:
+  open(2027-05-01)
+
+ask: open(2027-05-03)
+ask: open(2027-04-30)
+
+# The same, said from the other side.
+theory days before
+facts:
+  open(date)
+rules:
+  for any date d:
+    next: open(d) if open(1 day before d)
+
+known for days before
+stated:
+  open(2027-05-01)
+
+ask: open(2027-05-02)
+ask: open(2027-04-30)

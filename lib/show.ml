@@ -25,6 +25,11 @@ let rec term ?(names = []) = function
   | Apply (f, ts) ->
       Words.name f ^ "(" ^ String.concat ", " (List.map (term ~names) ts) ^ ")"
   | Literal v -> value v
+  | Days (n, t) ->
+      Printf.sprintf "%d %s %s %s" (abs n)
+        (if abs n = 1 then "day" else "days")
+        (if n < 0 then "before" else "after")
+        (term ~names t)
 
 (** {2 Names apart}
 
@@ -35,6 +40,7 @@ let rec term ?(names = []) = function
 let symbols f =
   let rec go acc = function
     | Apply (f, ts) -> List.fold_left go (f :: acc) ts
+    | Days (_, t) -> go acc t
     | _ -> acc
   in
   List.fold_left go [] (terms_of f)
@@ -226,7 +232,12 @@ let rec derivation ?(indent = "") (d : Outcome.derivation) =
             (if d.holds then "for example" else "not so for")
             (term x),
           [ d' ] )
-    | Every_instance [] -> (" (there is nothing to go through)", [])
+    | Every_instance [] -> (
+        match d.claim with
+        | Forall ({ ranges_over = Value _ as s; _ }, _)
+        | Exists ({ ranges_over = Value _ as s; _ }, _) ->
+            (Printf.sprintf " (so whatever %s it is)" (sort s), [])
+        | _ -> (" (there is nothing to go through)", []))
     | Every_instance xs ->
         ( Printf.sprintf " (so for each of %s)"
             (String.concat ", " (List.map (fun (x, _) -> term x) xs)),

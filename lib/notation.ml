@@ -427,6 +427,13 @@ let words at s =
       | '<' when i + 1 < n && s.[i + 1] = '=' -> sign 2
       | '<' -> sign 1
       | '>' -> bad at "write what is less on the left: a < b, or a <= b."
+      | '.'
+        when i > 0
+             && i + 1 < n
+             && String.for_all
+                  (fun ch -> ch >= '0' && ch <= '9')
+                  (Printf.sprintf "%c%c" s.[i - 1] s.[i + 1]) ->
+          bad at "a number is a whole number here: it has no point in it."
       | ch when Words.in_word ch ->
           let j = ref i in
           while !j < n && Words.in_word s.[!j] do
@@ -673,6 +680,18 @@ let did_you_mean n known =
   | [ one ] -> Printf.sprintf " Is %s meant?" one
   | _ -> ""
 
+(** How days are counted, for one whose words seem to try. *)
+let counting_days words =
+  if
+    List.exists
+      (fun w ->
+        List.mem w [ "day"; "days"; "before"; "after"; "earlier"; "later"; "-" ])
+      words
+  then
+    " Days are counted from a date with a number written out, as in \"14 days \
+     before d\"."
+  else ""
+
 let number_or_date r = function
   | [ w ] -> (
       let digits s =
@@ -702,12 +721,66 @@ let number_or_date r = function
              2027-04-20."
             w)
   | ws ->
-      bad r.line "%s: a number stands alone, and as a name this is written %s."
+      bad r.line
+        "%s: a number stands alone, and as a name this is written %s.%s"
         (String.concat " " ws)
         (Words.quoted '`' (String.concat " " ws))
+        (counting_days ws)
+
+(** [14 days before], if that comes next: how many days after. *)
+let count_of_days r =
+  match r.left with
+  | (_, Word n)
+    :: (_, Word unit)
+    :: (_, Word (("before" | "after") as way))
+    :: _
+    when Words.like_a_number n
+         && List.mem unit
+              [
+                "day";
+                "days";
+                "week";
+                "weeks";
+                "month";
+                "months";
+                "year";
+                "years";
+              ] -> (
+      let said = Printf.sprintf "%s %s %s" n unit way in
+      let whole =
+        if String.for_all (fun ch -> ch >= '0' && ch <= '9') n then
+          int_of_string_opt n
+        else None
+      in
+      match (whole, unit) with
+      | Some n, ("day" | "days") ->
+          skip r;
+          skip r;
+          skip r;
+          Some (if way = "before" then -n else n)
+      | Some n, ("week" | "weeks") when n <= max_int / 7 ->
+          bad r.line "%s: only days are counted, so write %d days %s." said
+            (7 * n) way
+      | Some _, _ ->
+          bad r.line
+            "%s: only days are counted, and a %s does not always have as many. \
+             Write how many days are meant."
+            said
+            (if String.starts_with ~prefix:"month" unit then "month" else "year")
+      | None, _ ->
+          bad r.line
+            "%s: how many days is a whole number, with \"before\" or \"after\" \
+             to say which way."
+            said)
+  | _ -> None
 
 (** A term, with [bound] the names of the bound variables, innermost first. *)
 let rec term bound r =
+  match count_of_days r with
+  | Some n -> Days (n, term bound r)
+  | None -> plain_term bound r
+
+and plain_term bound r =
   match peek r with
   | Some (Text s) ->
       skip r;
@@ -731,11 +804,12 @@ and named bound r n =
             if List.exists (fun f -> f.fname = n) r.sg.funcs then Apply (n, [])
             else
               bad r.line
-                "%s is not a constant of the theory, nor a variable here.%s \
+                "%s is not a constant of the theory, nor a variable here.%s%s \
                  Variables are declared: \"for any person x:\" above rules, or \
                  \"for every person x:\" in a formula."
                 n
-                (did_you_mean n (bound @ var_names r @ symbols r.sg)))
+                (did_you_mean n (bound @ var_names r @ symbols r.sg))
+                (counting_days (String.split_on_char ' ' n)))
 
 (** What a comparison sign makes of the two sides: whether it is denied, and the
     atom. *)
@@ -1084,6 +1158,10 @@ let theory state sections =
   let declared = List.length state.faults = before in
   let sections = if declared then sections else [] in
   let rule vars n =
+    if vars <> [] && Words.declares n.said then
+      bad n.at
+        "one \"for any ...:\" stands above a rule, with all its variables in \
+         it: \"for any person p and date d:\".";
     let label, rest = labelled n in
     let name = label_name n.at label in
     place "rule" name n.at;

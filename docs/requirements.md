@@ -38,7 +38,8 @@ As OCaml types: `lib/logic.ml`. The other parts of §2 are
   has no arguments.
 - **Predicate symbol.** With argument sorts. It may be marked as only worked
   out: shown by the rules, never stated (L22).
-- **Term.** A variable, or a function symbol applied to terms.
+- **Term.** A variable, a function symbol applied to terms, or the date so many
+  days before or after another (L24).
 - **Formula.** A predicate applied to terms; equality; not, and, or,
   implies, if and only if; for all and there exists, each over a sort.
 - **Rule.** A Horn clause: a conclusion and the conditions it follows
@@ -143,7 +144,7 @@ An answer that needs a contradicted fact is a contradiction too (L15).
 A general theorem prover for full first-order logic, arithmetic solving,
 external solvers, rewrite rules as models, and performance. Comparison of
 values, which the passport case needs, enters as evaluated predicates over
-known values.
+known values. Days may be counted from a date (L24, §19).
 
 ## 8. As built: sort checking and evaluation (2026-12-20)
 
@@ -369,7 +370,8 @@ text is in [examples/passport.logic](../examples/passport.logic).
   `ask: FORMULA` or `ask for any person x: FORMULA`, asked of what is above it.
 - Formulas: `not`, `and`, `or`, `if ... then ...`, `if and only if`, `for every
   person p: ...`, `for some person p: ...`, `true`, `false`; `=`, `!=`, `<`,
-  `<=`. Values: `12`, `2027-04-20`, `"text"`.
+  `<=`. Values: `12`, `2027-04-20`, `"text"`. A date may be counted from another:
+  `14 days before d` (L24).
 - A condition of a rule is a fact or comparison, with "not" or without, or a
   "for every" or "for some" in brackets (L21).
 - Refused as having two readings: two joining words side by side with no
@@ -459,8 +461,10 @@ the water, so nobody confirmed who "had a hand in" the work.
    before. Each later day now adds to an earlier one, and says only what is new
    (§18): the days take 113 lines, where they took 205. The things of each sort
    still repeat the constants, though once and not every day.
-4. *No arithmetic on dates, and no decimals.* "14 days before the opening day"
-   is worked out by hand and stated; a bed 2.5 metres long is left out.
+4. *Ruled for dates, L24.* "14 days before the opening day" was worked out by hand
+   and stated. A rule now says it (§19), and another what the movers wanted to
+   say and could not: "notice at least four weeks before the moving day".
+   Decimals are still missing: a bed 2.5 metres long is left out.
 
 Explanations of a "no" give the first condition that fails (L12): why the
 garden is not open names the water, and not also the bed. Asking which beds are
@@ -568,3 +572,50 @@ before it.
 5. What was open stays open, as closing it would be taking something back.
 6. The command checks and answers every file it is given, the earlier days as
    well as the last, and ends with 1 where something does not hold in any.
+
+## 19. As built: dates counted from others (2026-12-31)
+
+L24. `Days (n, t)` in `lib/logic.ml` is the date `n` days after the date `t`, or
+before it where `n` is negative. `Logic.days` counts, by the calendar we use now,
+taken to hold for ever both ways.
+
+- It stands wherever a date may: in facts, comparisons, conclusions of rules, what
+  is stated, and values of functions.
+- So many days can be taken from one side to the other, so unification still has
+  one most general answer, and rules are used both ways: `opens on(14 days after
+  d)` finds `d`. No date is some days after itself: `d = 1 day after d` is false
+  of every date.
+- An explanation keeps a comparison as it was written, `2027-04-11 <= 14 days
+  before 2027-04-24 (worked out)`, and gives facts with their dates worked out.
+- "For every date" goes through the dates that could make a difference (L11),
+  counted back to what the variable would have to be.
+- The checker (R10) matches and compares by code of its own, but counts days with
+  `Logic.days`, as search and evaluation do. That is tested apart: over 3,200
+  years, day by day, by the lengths of the months.
+- Refused, each with what to write instead: `2.5 days`, `-14 days`, `n days`,
+  weeks, months and years, days with no "before" or "after", and days counted from
+  what is not a date.
+- The random properties count dates in facts, rules, questions and what functions
+  give, and have rules that go from one date to another and round again.
+- `examples/vivace`: the last day to sow, and the last day for notice, which moves
+  from 15 to 22 May when the moving day does.
+
+**Chosen in building, open to correction.**
+
+1. How many days is a number written out, not a variable, so no rule finds how
+   many days lie between two dates. That would be solving for a value.
+2. Only days. Weeks could be read as seven days; months and years have no one
+   length, and "a month after 31 January" has two readings.
+3. `1 day` and `1 days` are read alike, and written `1 day`.
+4. At most 1,000,000 days at once, and dates up to the year 1,000,000.
+5. A rule that goes from day to day may never end. Evaluation stops after 1,000
+   facts where only dates are counted, which is nearly three years of days, and
+   after 200 where things are built, as before.
+6. Where no date could make a difference, a "for every date" is explained by "so
+   whatever date it is". It said "there is nothing to go through".
+
+**Corrected (2026-12-31).** The random properties had no functions until now. With
+them came a fault from before: a "no" about what a function gives, such as `opens
+on(joined(ana))`, was explained with the function in place of its value, and the
+checker refused it. Also, a "for any" beneath another was read as the name of a
+rule; it is now said that one stands above a rule, with all its variables.

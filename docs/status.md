@@ -67,6 +67,7 @@ The rulings are in [decisions.md](decisions.md). In short:
 | L21 | A rule's condition may be a "for every" or "for some", in brackets |
 | L22 | A theory may mark a fact as only worked out: it is never stated |
 | L23 | What is known may add to what was known before; nothing is withdrawn |
+| L24 | A date may be counted from another in days: `14 days before d` |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;
@@ -77,7 +78,7 @@ that further work will validate them.
 
 | File | Holds |
 |---|---|
-| `lib/logic.ml` | The logic model: sorts, values, symbols (constructor or function), terms, formulas, rules, constraints, theories, queries. Bound variables are positions (locally nameless). `forall` and `exists` build with named binders; `equal` ignores bound names; `instantiate`, `substitute`, `free_vars` |
+| `lib/logic.ml` | The logic model: sorts, values, symbols (constructor or function), terms, formulas, rules, constraints, theories, queries. Dates counted from others, and the calendar (L24). Bound variables are positions (locally nameless). `forall` and `exists` build with named binders; `equal` ignores bound names; `instantiate`, `substitute`, `free_vars` |
 | `lib/interpretation.ml` | What an application knows: listed things per sort, stated facts (positive or negative), function values, open sorts and predicates; and adding what is known to what was known before |
 | `lib/strategy.ml` | The adjunct strategy model: order (depth-first, breadth-first, iterative deepening), limits, `remember`; the default for yes-or-no questions |
 | `lib/outcome.ml` | Results: derivations (stated, by rule, worked out, not derivable, ruled out rule by rule, from parts, instance, every instance), answers with bindings and assumptions, lazy answer streams, verdicts (true, false, contradiction, unknown with reasons) |
@@ -95,7 +96,7 @@ that further work will validate them.
 | `test/cases.ml` | The six acceptance cases of requirements §5, a broken theory, and cases found in review |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
 | `test/generate.ml` | Random cases, and making a failing one smaller (L16) |
-| `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; a rule with "for every" answers as the same rules written out without it; marking what is only worked out changes no answer; what is known in parts comes to the same as at once; unification; the notation is read back the same |
+| `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through, those counted from others too; a rule with "for every" answers as the same rules written out without it; marking what is only worked out changes no answer; what is known in parts comes to the same as at once; unification; the notation is read back the same |
 | `test/command.t` | The command, run; its output is pinned |
 | `examples/vivace/` | Vivace's waiting cases, over data from its trials; requirements §15 |
 | `examples/passport.logic`, `test/texts/` | A theory as text, with what is known and two questions; texts with faults |
@@ -158,12 +159,13 @@ transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
 1. **Meta-rules** (L14), the first when a case needs it.
-2. **What Vivace's cases asked for** (requirements §15): arithmetic on dates, and
-   decimals. These need a ruling. "For every" in a rule's conditions (L21, §16
-   there), facts that are only worked out (L22, §17) and what is known on one day
-   added to another's (L23, §18) are built.
+2. **What Vivace's cases asked for** (requirements §15): decimals are what is
+   left, and need a ruling. "For every" in a rule's conditions (L21, §16 there),
+   facts that are only worked out (L22, §17), what is known on one day added to
+   another's (L23, §18) and dates counted in days (L24, §19) are built.
 3. **Search order.** Read a goal with few answers before one with many, so that
-   an empty one ends a branch at once.
+   an empty one ends a branch at once. Rules that go from day to day would gain
+   too (§6).
 4. **Sentences** for predicates in the notation (L17). Vivace's cases are
    stated now, and could be read and written without them.
 5. Later: a general prover for full first-order formulas, arithmetic,
@@ -179,9 +181,16 @@ and what was chosen; all of it is open to correction.
   over dates, which prenex form readily makes, can take minutes; there is no
   limit on it, as there is on search.
 - The command lists facts that are both true and false only among the first 200
-  worked out, where a rule concludes something of a thing it builds: rules like
-  that can go on for ever. It says so.
-
+  worked out, where a rule concludes something of a thing it builds, or the first
+  1,000 where it only counts dates: rules like that can go on for ever. It says
+  so.
+- Search works back from the goal, so `open(1 day after d) if open(d)` takes it
+  into the past for ever when asked of one day. Evaluation then settles it, if the
+  rule ends somewhere. Asked for *any* day, search alone answers: the steps it takes
+  grow with the square of the days, and 245 of them need more than the 50,000 it
+  has unless told otherwise. It says so.
+- Days are counted, and nothing else calculated: no days between two dates, no
+  weeks, months or years, no sums of numbers.
 - Numbers are whole numbers only; text is not ordered.
 - Each list sort is declared separately; there are no parametric sorts.
 - A constraint is only checked; nothing is derived from it.
@@ -196,8 +205,8 @@ and what was chosen; all of it is open to correction.
 - Search leaves unsettled a "for every" over things that are not listed (dates)
   where a rule leads from it back to itself. Evaluation settles it, and the
   command asks evaluation then.
-- The random properties cover rules over a few people and formulas over dates;
-  not lists, functions in rules, or constraints.
+- The random properties cover rules over a few people, and rules and formulas over
+  dates, some given by a function; not lists, or constraints.
 - `dune build` also runs the tests (the pinned output is part of the
   default target). Use `dune test`, then `dune promote` after reading the
   diff.

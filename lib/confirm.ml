@@ -55,10 +55,12 @@ let rec value c t =
         with
         | Some v -> value c v.is
         | None -> Apply (f, ts))
+  | Days (n, t) -> days n (value c t)
   | t -> t
 
 let rec worked_out c = function
   | Apply (f, ts) -> (not (is_function c f)) && List.for_all (worked_out c) ts
+  | Days (_, t) -> worked_out c t
   | Var _ -> true
   | Bound _ -> false
   | Literal _ -> true
@@ -71,17 +73,20 @@ let same c a b = equal (values c a) (values c b)
 let rec walk s = function
   | Var v as t -> (
       match List.assoc_opt v.id s with Some t' -> walk s t' | None -> t)
+  | Days (n, t) -> days n (walk s t)
   | t -> t
 
 let rec apply s t =
   match walk s t with
   | Apply (f, ts) -> Apply (f, List.map (apply s) ts)
+  | Days (n, t) -> days n (apply s t)
   | t -> t
 
 let rec within v s t =
   match walk s t with
   | Var w -> w.id = v
   | Apply (_, ts) -> List.exists (within v s) ts
+  | Days (_, t) -> within v s t
   | _ -> false
 
 (** What the variables of two lists of terms must be for the lists to be the
@@ -97,6 +102,10 @@ let rec matching s ts us =
             if within v.id s t then None else Some ((v.id, t) :: s)
         | Apply (f, xs), Apply (g, ys) when f = g -> matching s xs ys
         | Literal x, Literal y when x = y -> Some s
+        (* So many days are taken from both sides. *)
+        | Days (n, t), ((Days _ | Literal (Date_value _)) as u)
+        | (Literal (Date_value _) as u), Days (n, t) ->
+            matching s [ t ] [ days (-n) u ]
         | _ -> None
       in
       match next with Some s -> matching s ts us | None -> None)
@@ -114,6 +123,7 @@ let numbered (f : fact) : pattern =
         in
         Bound (place 0 !seen)
     | Apply (f, ts) -> Apply (f, List.map go ts)
+    | Days (n, t) -> days n (go t)
     | t -> t
   in
   let args = List.map go f.args in
@@ -382,6 +392,7 @@ and absence path c trusted (a : O.absence) =
             in
             let rec has_function = function
               | Apply (f, ts) -> is_function c f || List.exists has_function ts
+              | Days (_, t) -> has_function t
               | _ -> false
             in
             if

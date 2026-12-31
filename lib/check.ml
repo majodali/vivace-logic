@@ -82,6 +82,12 @@ let valid_date y m d =
   in
   m >= 1 && m <= 12 && d >= 1 && d <= days.(m - 1)
 
+(** So that no count of days goes past what a number can be. *)
+let most_years = 1_000_000
+
+(** Days that can be counted at once: some 2,700 years. *)
+let most_days = 1_000_000
+
 (** A term as its formula names it. *)
 let shown binders t =
   Show.term ~names:(List.map (fun (b : binder) -> b.hint) binders) t
@@ -107,7 +113,24 @@ let rec term c at binders t =
   | Literal (Text_value _) -> Some (Value Text)
   | Literal (Date_value { year; month; day } as v) ->
       if not (valid_date year month day) then
-        fault c at (Printf.sprintf "%s is not a date." (Show.value v));
+        fault c at (Printf.sprintf "%s is not a date." (Show.value v))
+      else if abs year > most_years then
+        fault c at
+          (Printf.sprintf
+             "%s is too far off: days are counted up to the year %d."
+             (Show.value v) most_years);
+      Some (Value Date)
+  | Days (n, t) ->
+      if abs n > most_days then
+        fault c at
+          (Printf.sprintf "%d days are more than can be counted: at most %d."
+             (abs n) most_days);
+      (match term c at binders t with
+      | Some s when s <> Value Date ->
+          fault c at
+            (Printf.sprintf "%s is %s, and days are counted from a date."
+               (shown binders t) (a_ s))
+      | _ -> ());
       Some (Value Date)
   | Apply (f, ts) -> (
       match find_func c.sg f with
@@ -269,7 +292,7 @@ let rec constructed sg = function
       | Some { role = Constructor; _ } -> List.for_all (constructed sg) ts
       | _ -> false)
   | Literal _ -> true
-  | Var _ | Bound _ -> false
+  | Var _ | Bound _ | Days _ -> false
 
 let interpretation sg (k : Interpretation.t) =
   let worked_out p =

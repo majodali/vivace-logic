@@ -191,3 +191,13 @@ withdrawn or replaced: in Vivace's trials nothing was, from one day to the next,
 and it would need a ruling on which day prevails. Chosen over that, and over
 writing each day whole, in which 33 of the garden's 34 lines for one day repeat
 the day before.
+
+## L24. A date may be counted from another in days (2026-12-31)
+
+`14 days before d` and `3 days after d` stand wherever a date may, in Vivace's
+own words. `latest sowing day(14 days before d) if opens on(d)` replaces a date
+worked out by hand, and follows when the opening day changes. It is worked out
+either way round: where the last day to sow is 10 April, the garden opens on the
+24th. Chosen over arithmetic on dates and numbers alike, since calculation
+belongs to `vivace-mathematics` (L20) and no case needs it, and over dates kept
+by hand. Decimals are left out for now.

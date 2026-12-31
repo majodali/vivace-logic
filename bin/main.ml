@@ -26,18 +26,54 @@ let strategy () =
   }
 
 (** How many facts evaluation works out before it stops. It derives all there
-    are, and they can only go on for ever where a rule concludes something of a
-    thing it builds, as in [num(next(n)) if num(n)]. *)
+    are, and they can only go on for ever where a rule leads round to itself and
+    concludes something of a thing it builds, as in [num(next(n)) if num(n)], or
+    counts from one date to another. More are worked out where only dates are
+    counted: a rule that goes from day to day may well end, a year or two on. *)
 let facts_at_most (t : Logic.theory) =
-  let builds = function
-    | Logic.Apply (_, _ :: _) as term -> not (Logic.ground term)
+  let rec builds = function
+    | Logic.Apply (_, ts) as term -> ts <> [] && not (Logic.ground term)
+    | Days (_, t) -> builds t
     | _ -> false
+  in
+  let rec counts = function
+    | Logic.Days _ as term -> not (Logic.ground term)
+    | Apply (_, ts) -> List.exists counts ts
+    | _ -> false
+  in
+  let read (r : Logic.rule) =
+    List.concat_map
+      (fun (c : Logic.condition) -> List.map fst (Logic.reads c.test))
+      r.given
+  in
+  let rec reached seen = function
+    | [] -> seen
+    | p :: rest when List.mem p seen -> reached seen rest
+    | p :: rest ->
+        let of_p (r : Logic.rule) = r.conclude.about.pred = p in
+        reached (p :: seen)
+          (List.concat_map read (List.filter of_p t.rules) @ rest)
+  in
+  let round =
+    List.filter
+      (fun (r : Logic.rule) ->
+        List.mem r.conclude.about.pred (reached [] (read r)))
+      t.rules
+  in
+  (* Counting in a condition does as well: [open(d) if open(1 day before d)]. *)
+  let counting (r : Logic.rule) =
+    List.exists counts
+      (r.conclude.about.args
+      @ List.concat_map
+          (fun (c : Logic.condition) -> Logic.terms_of c.test)
+          r.given)
   in
   if
     List.exists
       (fun (r : Logic.rule) -> List.exists builds r.conclude.about.args)
-      t.rules
+      round
   then 200
+  else if List.exists counting round then 1_000
   else 100_000
 
 (** Something that must hold does not. *)

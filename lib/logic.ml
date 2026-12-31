@@ -47,6 +47,9 @@ type term =
   | Bound of int
   | Apply of string * term list  (** a declared function symbol *)
   | Literal of value
+  | Days of int * term
+      (** the date so many days after a date, or before it where the number is
+          negative (L24) *)
 
 type fact = { pred : string; args : term list }
 
@@ -107,6 +110,48 @@ let fresh name sort =
   incr next_id;
   { name; id = !next_id; sort }
 
+(** {1 Dates}
+
+    The calendar goes on for ever both ways, so that every date has one so many
+    days after it, and one so many days before. *)
+
+let quotient a b = if a >= 0 then a / b else -((b - 1 - a) / b)
+
+(** The days from 1 March of the year 0. A year is counted from March, so that a
+    leap day ends it. *)
+let day_number year month day =
+  let y = if month <= 2 then year - 1 else year in
+  let m = (month + 9) mod 12 in
+  (365 * y) + quotient y 4 - quotient y 100 + quotient y 400
+  + (((153 * m) + 2) / 5)
+  + day - 1
+
+let date_numbered n =
+  let era = quotient n 146_097 in
+  let d = n - (era * 146_097) in
+  let y = (d - (d / 1_460) + (d / 36_524) - (d / 146_096)) / 365 in
+  let of_year = d - ((365 * y) + (y / 4) - (y / 100)) in
+  let m = ((5 * of_year) + 2) / 153 in
+  let day = of_year - (((153 * m) + 2) / 5) + 1 in
+  let month = if m < 10 then m + 3 else m - 9 in
+  let year = y + (era * 400) + if month <= 2 then 1 else 0 in
+  Date_value { year; month; day }
+
+(** [Days (n, t)] worked out as far as can be: a date from a date, and never one
+    count of days on another. Terms that name the same date whatever their
+    variables are become the same. *)
+let days n t =
+  match t with
+  | Literal (Date_value { year; month; day }) ->
+      Literal (date_numbered (day_number year month day + n))
+  | Days (m, t) -> if n + m = 0 then t else Days (n + m, t)
+  | t -> if n = 0 then t else Days (n, t)
+
+let rec counted = function
+  | Days (n, t) -> days n (counted t)
+  | Apply (f, ts) -> Apply (f, List.map counted ts)
+  | t -> t
+
 (** {1 Walking terms} *)
 
 (** Applies [fn] to every term of every atom, top-level terms only, with the
@@ -137,7 +182,25 @@ let rec within (fn : term -> term option) t =
   | None -> (
       match t with
       | Apply (g, ts) -> Apply (g, List.map (within fn) ts)
+      | Days (n, t) -> Days (n, within fn t)
       | t -> t)
+
+(** With the dates in every fact worked out as far as can be. A comparison says
+    more as it was written: [d <= 14 days before e]. *)
+let facts_counted f =
+  let rec go = function
+    | Atom (Holds { pred; args }) ->
+        Atom (Holds { pred; args = List.map counted args })
+    | Atom a -> Atom a
+    | Not f -> Not (go f)
+    | And fs -> And (List.map go fs)
+    | Or fs -> Or (List.map go fs)
+    | Implies (a, b) -> Implies (go a, go b)
+    | Iff (a, b) -> Iff (go a, go b)
+    | Forall (b, f) -> Forall (b, go f)
+    | Exists (b, f) -> Exists (b, go f)
+  in
+  go f
 
 (** The terms of every atom, top-level only. *)
 let terms_of f =
@@ -153,6 +216,7 @@ let terms_of f =
 let rec term_vars acc = function
   | Var v -> if List.exists (fun w -> w.id = v.id) acc then acc else acc @ [ v ]
   | Apply (_, ts) -> List.fold_left term_vars acc ts
+  | Days (_, t) -> term_vars acc t
   | Bound _ | Literal _ -> acc
 
 let free_vars f = List.fold_left term_vars [] (terms_of f)
@@ -198,6 +262,7 @@ let rec sorts_gone_through = function
 let rec ground = function
   | Var _ | Bound _ -> false
   | Apply (_, ts) -> List.for_all ground ts
+  | Days (_, t) -> ground t
   | Literal _ -> true
 
 (** Free variables replaced by what [s] gives them, by id. *)
@@ -224,6 +289,13 @@ let instantiate x f =
         | Bound i when i > d -> Some (Bound (i - 1))
         | _ -> None))
     f
+
+(** As those above, for one who works things out: with the dates in every fact
+    counted. *)
+module Counted = struct
+  let substitute s f = facts_counted (substitute s f)
+  let instantiate x f = facts_counted (instantiate x f)
+end
 
 (** [forall "b" bed (fun b -> ...)]: no one counts quantifiers by hand. *)
 let forall hint ranges_over body =

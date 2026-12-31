@@ -5,6 +5,7 @@
     unknown. *)
 
 open Logic
+open Logic.Counted
 module O = Outcome
 module U = Unify
 
@@ -85,6 +86,7 @@ let rec norm m t =
   match t with
   | Literal _ -> t
   | Var _ | Bound _ -> invalid_arg "Model.norm: not closed"
+  | Days (n, t) -> days n (norm m t)
   | Apply (f, ts) -> (
       let ts = List.map (norm m) ts in
       match find_func m f with
@@ -212,6 +214,7 @@ let rec has_function m = function
       match find_func m f with
       | Some { role = Function; _ } -> true
       | _ -> List.exists (has_function m) ts)
+  | Days (_, t) -> has_function m t
   | _ -> false
 
 let listed_complete m = function
@@ -222,6 +225,7 @@ let listed_complete m = function
 let rec has_bound = function
   | Bound _ -> true
   | Apply (_, ts) -> List.exists has_bound ts
+  | Days (_, t) -> has_bound t
   | _ -> false
 
 (** An atom with fresh variables where its bound ones stand. *)
@@ -237,6 +241,7 @@ let opened m (fa : fact) =
             Hashtbl.add vars i v;
             v)
     | t when not (has_bound t) -> norm m t
+    | Days (n, t) -> days n (go sort t)
     | Apply (f, ts) -> (
         match find_func m f with
         | Some { role = Constructor; takes; _ } ->
@@ -272,10 +277,20 @@ let not_bounded gaps = { within = None; gaps; always = false }
 
 (** The closed term that an equality gives bound variable [d], if it does. *)
 let equated d x y =
-  match (x, y) with
-  | Bound i, t when i = d && not (has_bound t) -> Some t
-  | t, Bound i when i = d && not (has_bound t) -> Some t
-  | _ -> None
+  let gives x t =
+    match counted x with
+    | Bound i when i = d && not (has_bound t) -> Some t
+    | Days (n, Bound i) when i = d && not (has_bound t) -> Some (days (-n) t)
+    | _ -> None
+  in
+  match gives x y with Some t -> Some t | None -> gives y x
+
+(** Whether two terms are different numbers of days from one date, whatever it
+    is. *)
+let a_count_apart x y =
+  let from t = match counted t with Days (n, t) -> (n, t) | t -> (0, t) in
+  let n, x = from x and m, y = from y in
+  x = y && n <> m
 
 (** What bound variable [d] is, where [pattern] agrees with the arguments of a
     known fact; [None] where they do not agree. *)
@@ -285,6 +300,7 @@ let standing m d pattern args =
     | None -> None
     | Some xs -> (
         match (g, a) with
+        | Days (n, g), Literal _ when has_bound g -> go acc (g, days (-n) a)
         | Bound i, _ ->
             if i <> d then acc
             else if List.exists (( <> ) a) xs then None
@@ -554,7 +570,9 @@ and extent want m nothing d f =
             | Some _, Some rests -> bounded rests
             | Some why, None -> not_bounded [ why ])
         | exception Unresolved t -> not_bounded [ No_value t ])
-  | Atom (Equal (x, y)) when x = y -> { none with always = true }
+  | Atom (Equal (x, y)) when counted x = counted y ->
+      { none with always = true }
+  | Atom (Equal (x, y)) when a_count_apart x y -> within [] []
   | Atom (Equal (x, y)) -> (
       match equated d x y with
       | None -> none
@@ -881,7 +899,7 @@ let rec match_term m s p g =
       match List.find_opt (fun ((w : var), _) -> w.id = v.id) s with
       | Some (_, t) -> if t = g then Some s else None
       | None -> Some (s @ [ (v, g) ]))
-  | Apply _ when has_function m p -> (
+  | (Apply _ | Days _) when has_function m p -> (
       match norm m (substitute_term s p) with
       | t -> if t = g then Some s else None
       | exception _ -> None)
@@ -893,6 +911,7 @@ let rec match_term m s p g =
             (Some s) ps gs
       | _ -> None)
   | Literal _ -> if p = g then Some s else None
+  | Days (n, p) -> match_term m s p (days (-n) g)
   | Bound _ -> None
 
 let count m =

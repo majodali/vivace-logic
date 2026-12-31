@@ -1,0 +1,20 @@
+# Open every day of a season, from one day to the next.
+
+theory season
+facts:
+  opens on(date)
+  closes on(date)
+  open(date)
+rules:
+  for any date d:
+    first: open(d) if opens on(d)
+  for any date d, last:
+    next: open(1 day after d) if open(d) and closes on(last) and d < last
+
+known for season
+stated:
+  opens on(2027-03-01)
+  closes on(2027-10-31)
+
+ask: open(2027-11-01)
+ask: open(2027-02-28)

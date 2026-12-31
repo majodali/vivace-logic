@@ -12,6 +12,7 @@ type case = {
   things : (string * term list) list;
   rules : rule list;
   facts : fact list;
+  values : Interpretation.function_value list;
   opens : string list;  (** the open predicates *)
   asks : formula list;  (** closed *)
   more : fact list;  (** of one predicate, for a property that adds facts *)
@@ -23,7 +24,7 @@ let theory case =
   { signature = case.signature; rules = case.rules; constraints = [] }
 
 let known ?(opens = true) ?(more = []) case =
-  knowing ~things:case.things
+  knowing ~things:case.things ~values:case.values
     ~open_preds:(if opens then case.opens else [])
     (List.sort_uniq compare (case.facts @ more)
     |> List.map (fun (f : fact) -> stated f.pred f.args))
@@ -206,6 +207,7 @@ let about_people ?quantified r =
             (1 + below r 3)
             []);
     more = some_of r 5 (possible things [ added ]);
+    values = [];
     filling =
       some_of r 5
         (possible things
@@ -227,13 +229,31 @@ let seen =
   rule "seen" "seen" [ t; d ]
     [ if_ "expires" [ t; d ]; no (Holds (fact "holiday" [ d ])) ]
 
+(** Counts of days that bring one of [days] to another, or near it. *)
+let counts = [ 0; 1; 365; 790; 1036; 1035 ]
+
 let about_dates ?(quantified = false) r =
+  (* In one case in two, dates counted from others (L24): so many days, one way
+     or the other. *)
+  let counted = if one_in r 2 then Some (pick r counts) else None in
+  let from r d =
+    match counted with
+    | Some n when one_in r 2 -> Days ((if one_in r 2 then n else -n), d)
+    | _ -> d
+  in
+  (* Sometimes a day that a function gives, or that none is known to be. *)
+  let functions = one_in r 3 in
   let atom r scope =
-    let day () =
-      if scope <> [] && not (one_in r 4) then pick r scope else pick r days
-    in
     let someone () = pick r travellers in
-    match below r 9 with
+    let day () =
+      from r
+        (if functions && one_in r 6 then
+           Apply ("joined", [ (if one_in r 6 then c "ben" else c "ana") ])
+         else if scope <> [] && not (one_in r 4) then pick r scope
+         else pick r days)
+    in
+    match below r 10 with
+    | 9 -> holds "due" [ someone (); day () ]
     | 0 | 1 -> holds "expires" [ someone (); day () ]
     | 2 -> holds "seen" [ someone (); day () ]
     | 3 -> holds "holiday" [ day () ]
@@ -275,8 +295,31 @@ let about_dates ?(quantified = false) r =
       (Printf.sprintf "clear %d" i)
       "clear" [ t ] given
   in
+  let due =
+    let t = Var (fresh "t" traveller) and d = Var (fresh "d" day_sort) in
+    let e = from r d in
+    rule "due" "due" [ t; from r d ] [ if_ "expires" [ t; e ] ]
+  in
+  (* From one day to another, and round again: up to a last day, or back to a
+     first. *)
+  let again =
+    match counted with
+    | Some n when n > 300 && one_in r 3 ->
+        let t = Var (fresh "t" traveller) and d = Var (fresh "d" day_sort) in
+        let n, within =
+          if one_in r 2 then (n, Less (d, date 2029 1 1))
+          else (-n, Less (date 2024 1 1, d))
+        in
+        [
+          rule "due again" "due"
+            [ t; Days (n, d) ]
+            [ if_ "due" [ t; d ]; { wanted = true; test = Atom within } ];
+        ]
+    | _ -> []
+  in
   let rules =
-    seen :: (if quantified then List.init (1 + below r 3) clear else [])
+    (seen :: due :: again)
+    @ if quantified then List.init (1 + below r 3) clear else []
   in
   let atom r scope =
     if quantified && one_in r 4 then holds "clear" [ pick r travellers ]
@@ -293,10 +336,21 @@ let about_dates ?(quantified = false) r =
     signature =
       {
         sorts = [ "traveller" ];
-        funcs = [ const "ana" "traveller"; const "ben" "traveller" ];
+        funcs =
+          [
+            const "ana" "traveller";
+            const "ben" "traveller";
+            {
+              fname = "joined";
+              takes = [ traveller ];
+              gives = day_sort;
+              role = Function;
+            };
+          ];
         preds =
           [
             pred "clear" [ traveller ];
+            pred "due" [ traveller; day_sort ];
             pred "expires" [ traveller; day_sort ];
             pred "holiday" [ day_sort ];
             pred "never" [ day_sort ];
@@ -307,6 +361,7 @@ let about_dates ?(quantified = false) r =
     things = [ ("traveller", travellers) ];
     rules;
     facts = some_of r 3 all;
+    values = [ { func = "joined"; args = [ c "ana" ]; is = pick r days } ];
     opens = pick r [ []; []; [ "expires" ]; [ "holiday" ] ];
     asks =
       (if quantified then List.map (fun t -> holds "clear" [ t ]) travellers
@@ -412,6 +467,11 @@ let show case =
   String.concat "\n"
     (block "rules:" (List.map Show.rule case.rules)
     @ block "stated:" (List.map (fun f -> Show.fact f) case.facts)
+    @ block "values:"
+        (List.map
+           (fun (v : Interpretation.function_value) ->
+             Show.formula (Atom (Equal (Apply (v.func, v.args), v.is))))
+           case.values)
     @ block "open:" case.opens
     @ block "added after:" (List.map (fun f -> Show.fact f) case.more)
     @ block "to fill in what is open:"

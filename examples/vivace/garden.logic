@@ -18,7 +18,6 @@ facts:
   water connected()
   plumber quotes(whole number)
   opens on(date)
-  latest sowing day(date)
   finished(person, work)
   confirmed(person, work)
   part of(work, work)
@@ -26,12 +25,15 @@ facts:
 worked out:
   ready(bed)
   garden open()
+  latest sowing day(date)
   checked by(work, person)
   had a hand in(person, work)
 
 rules:
   for any bed b and date d:
     sown on a day: sown(b) if sown on(b, d)
+  for any date d:
+    two weeks to grow: latest sowing day(14 days before d) if opens on(d)
   for any bed b:
     a bed is ready: ready(b) if dug over(b) and sown(b)
   # F62, as the gardeners say it.

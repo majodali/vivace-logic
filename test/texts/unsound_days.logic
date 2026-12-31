@@ -1,0 +1,17 @@
+theory garden
+sorts: bed
+constants:
+  bed: north
+facts:
+  opens on(date)
+  sow by(date)
+  sown on(bed, date)
+  size(bed, whole number)
+rules:
+  for any date d and bed b and whole number n:
+    a: sow by(14 days before b) if sown on(b, d)
+    b: sow by(14 days before n) if size(b, n)
+    c: size(b, 14 days before d) if sown on(b, d)
+    d: sow by(2000000 days before d) if opens on(d)
+    e: sow by(d) if opens on(d) and 3000000-01-01 < d
+    f: sow by(14 days before 2027-02-30) if opens on(d)

@@ -459,6 +459,42 @@ let dates_as_gone_through case m =
           [ (3, 1); (1, 1); (6, 1); (9, 1) ])
       [ 2020; 2024; 2026; 2027; 2028; 2029; 2031 ]
   in
+  (* Where dates are counted from others, those at so many days from one that
+     could matter could too, and so could their neighbours. *)
+  let counted =
+    let rec counts acc = function
+      | Days (n, t) -> counts (abs n :: acc) t
+      | _ -> acc
+    in
+    let in_formula acc f = List.fold_left counts acc (terms_of f) in
+    let in_rule acc (r : rule) =
+      List.fold_left in_formula acc
+        (Atom (Holds r.conclude.about) :: List.map wants r.given)
+    in
+    List.sort_uniq compare
+      (List.fold_left in_rule
+         (List.fold_left in_formula [] case.asks)
+         case.rules)
+  in
+  let sample =
+    match counted with
+    | [] -> sample
+    | n :: _ ->
+        assert (List.for_all (fun m -> m = n || m = 0 || n = 0) counted);
+        let n = List.fold_left max 0 counted in
+        List.concat_map
+          (fun d ->
+            List.concat_map
+              (fun k ->
+                List.map
+                  (fun near -> Logic.days ((k * n) + near) d)
+                  [ -1; 0; 1 ])
+              [ -4; -3; -2; -1; 0; 1; 2; 3; 4 ])
+          Generate.days
+        @ [ Cases.date 1900 1 1; Cases.date 2100 1 1 ]
+        |> List.sort_uniq compare
+  in
+  let told = Hashtbl.create 64 in
   let rec holds = function
     | Atom (Holds { pred = "clear"; args = [ who ] }) ->
         List.exists
@@ -470,7 +506,13 @@ let dates_as_gone_through case m =
                   r.given
             | _ -> false)
           case.rules
-    | Atom _ as f -> said (evaluate m f) = True
+    | Atom _ as f -> (
+        match Hashtbl.find_opt told f with
+        | Some so -> so
+        | None ->
+            let so = said (evaluate m f) = True in
+            Hashtbl.replace told f so;
+            so)
     | Not g -> not (holds g)
     | And gs -> List.for_all holds gs
     | Or gs -> List.exists holds gs
@@ -558,7 +600,7 @@ let of_quantified =
     Two terms made from one by putting variables in place of parts can be made
     the same again; and what unification gives does make them the same. *)
 
-let unification r =
+let unification_of_people r =
   let rec people_list n =
     if n = 0 then Cases.c "nil"
     else
@@ -608,6 +650,69 @@ let unification r =
   | Ok s, Ok _ -> same a other s
   | Error _, Error _ -> ()
   | _ -> fails "%s with %s: one way round only" (Show.term a) (Show.term other)
+
+(** The same of dates counted from others (L24): two rows of dates that name the
+    same ones, where each variable is some date, can be unified; and what that
+    gives leaves each variable free to be that date. *)
+let unification_of_dates r =
+  let sg = Cases.lists.signature in
+  let dates =
+    List.init 4 (fun _ -> Logic.days (below r 60 - 30) (pick r Generate.days))
+  in
+  let vars =
+    List.init 4 (fun i ->
+        (fresh (Printf.sprintf "d%d" i) (Value Date), pick r dates))
+  in
+  let is_so = substitute_term vars in
+  let between a b =
+    match (a, b) with
+    | Literal (Date_value a), Literal (Date_value b) ->
+        day_number b.year b.month b.day - day_number a.year a.month a.day
+    | _ -> assert false
+  in
+  (* [day] as so many days from a variable, or from a date. *)
+  let named day =
+    let v, is = pick r vars in
+    match below r 4 with
+    | 0 -> day
+    | 1 ->
+        let n = below r 9 - 4 in
+        Days (n, Days (between is day - n, Var v))
+    | _ -> Days (between is day, Var v)
+  in
+  let row = several r 5 (fun r -> pick r dates) in
+  let a = List.map named row and b = List.map named row in
+  let rows a b =
+    let shown ts = String.concat "; " (List.map Show.term ts) in
+    Printf.sprintf "%s\nwith %s" (shown a) (shown b)
+  in
+  let unify = Unify.unify_all sg Unify.empty in
+  let same a b s =
+    let given = List.map (Unify.apply s) in
+    if given a <> given b then
+      fails "%s\nare not made the same: %s" (rows a b)
+        (rows (given a) (given b))
+  in
+  (match (unify a b, unify b a) with
+  | Ok s, Ok s' ->
+      same a b s;
+      same a b s';
+      List.iter
+        (fun (v, is) ->
+          if counted (is_so (Unify.apply s (Var v))) <> is then
+            fails "%s\nleaves no room for %s to be %s" (rows a b) v.name
+              (Show.term is))
+        vars
+  | _ -> fails "%s\nname the same dates, and are not unified" (rows a b));
+  let other = List.map (fun _ -> named (pick r dates)) row in
+  match (unify a other, unify other a) with
+  | Ok s, Ok _ -> same a other s
+  | Error _, Error _ -> ()
+  | _ -> fails "%s: one way round only" (rows a other)
+
+let unification r =
+  unification_of_people r;
+  unification_of_dates r
 
 (** {1 The notation}
 
@@ -701,6 +806,7 @@ let renamed r case =
     | Bound i -> Bound i
     | Apply (f, ts) -> Apply (func f, List.map term ts)
     | Literal v -> Literal v
+    | Days (n, t) -> Days (n, term t)
   in
   let fact (f : fact) = { pred = a_pred f.pred; args = List.map term f.args } in
   let atom = function
@@ -771,6 +877,15 @@ let renamed r case =
           })
         case.rules;
     facts = List.map fact case.facts;
+    values =
+      List.map
+        (fun (v : Interpretation.function_value) ->
+          {
+            Interpretation.func = func v.func;
+            args = List.map term v.args;
+            is = term v.is;
+          })
+        case.values;
     opens = List.map a_pred case.opens;
     asks = List.map formula case.asks;
   }

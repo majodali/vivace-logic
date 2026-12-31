@@ -17,7 +17,7 @@ ask again whether to merge.
 | About | What follows from rules and from what is recorded | Values, equations, functions, figures |
 | Asks | Is it so, given what we know? For which things? | For which values does it hold? Does it always hold? |
 | Not known | A normal answer: nobody recorded it | A limit of the tools: every statement is true or false |
-| Expressions | First-order. Values are compared, never calculated | Sets and functions are values too. An expression may have no value |
+| Expressions | First-order. Values are compared, and days counted from a date; nothing else is calculated | Sets and functions are values too. An expression may have no value |
 | Who finds the answer | Our own search | SymPy, Z3, a person or an agent proposes |
 
 **The test:** if the answer changes when someone records one more fact, it
@@ -25,8 +25,9 @@ belongs to logic. If it takes working out a value, it belongs to mathematics.
 Where a case needs both, each project states its own part, and the maintainer is
 told: it bears on §4.
 
-Simple arithmetic in logic, such as a day 14 days before another, is not
-settled by this ([requirements](requirements.md) §15).
+Logic counts days from a date, `14 days before d`, and that is all it
+calculates ([L24](decisions.md)). The number of days is written out. Finding how
+many days lie between two dates would be solving for a value, and bears on §4.
 
 ## 2. Words
 

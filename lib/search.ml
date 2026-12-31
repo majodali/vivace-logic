@@ -18,6 +18,7 @@
     {!Model}, so that the two can be checked against each other. *)
 
 open Logic
+open Logic.Counted
 module O = Outcome
 module U = Unify
 module Ids = Map.Make (Int)
@@ -358,9 +359,10 @@ let settle st g just news =
 
 (** {1 Derivations} *)
 
-let rec map_derivation fn (d : O.derivation) : O.derivation =
+let rec map_derivation ~formula fn (d : O.derivation) : O.derivation =
+  let map_derivation = map_derivation ~formula in
   {
-    claim = map_terms (fun _ -> fn) d.claim;
+    claim = formula d.claim;
     holds = d.holds;
     because =
       (match d.because with
@@ -383,7 +385,7 @@ let rec build st id : O.derivation =
   let n = Ids.find id st.nodes in
   let f = U.apply st.s in
   match n.just with
-  | J_given d -> map_derivation f d
+  | J_given d -> map_derivation ~formula:(U.apply_formula st.s) f d
   | j ->
       {
         claim = U.apply_formula st.s n.claim;
@@ -425,7 +427,8 @@ let named_apart (find : var list) bindings derivation =
       left
   in
   let fn = substitute_term ren in
-  (List.map (fun (v, t) -> (v, fn t)) bindings, map_derivation fn derivation)
+  ( List.map (fun (v, t) -> (v, fn t)) bindings,
+    map_derivation ~formula:(substitute ren) fn derivation )
 
 let answer_of st (root : goal) find : O.answer =
   let bindings, derivation =
@@ -437,6 +440,7 @@ let answer_of st (root : goal) find : O.answer =
 
 let rec has_function c = function
   | Apply (f, ts) -> U.is_function c.sg f || List.exists (has_function c) ts
+  | Days (_, t) -> has_function c t
   | _ -> false
 
 let atom_terms = function
@@ -458,6 +462,9 @@ let rec flatten c t =
         let v = fresh f gives in
         (Var v, evs @ [ (v, f, ts) ])
       else (Apply (f, ts), evs)
+  | Days (n, t) ->
+      let t, evs = flatten c t in
+      (Days (n, t), evs)
   | t -> (t, [])
 
 and flatten_list c ts =
@@ -631,7 +638,9 @@ and from_table c run st g (fa : fact) ~positive =
                  g
                  (J_given
                     (if ren = [] then d
-                     else map_derivation (substitute_term ren) d))
+                     else
+                       map_derivation ~formula:(substitute ren)
+                         (substitute_term ren) d))
                  []))
       t.found
 
@@ -1751,6 +1760,18 @@ let by_itself e fn =
       st.assumed <- assumed)
     fn
 
+(** A fact with the values of its functions in place of them, as rules and facts
+    are matched against it; [None] where one has none that is known. *)
+let with_values e (fa : fact) =
+  let value t =
+    if not (has_function e.c t) then t
+    else if ground t then Model.norm e.c.m t
+    else raise Exit
+  in
+  match List.map value fa.args with
+  | args -> Some { fa with args }
+  | exception (Exit | Model.Unresolved _) -> None
+
 let rec explain_answer e (a : O.answer) =
   apart e a.rests_on (fun () -> explain e a.derivation)
 
@@ -1766,7 +1787,11 @@ and explain e (d : O.derivation) : O.derivation * O.assumption list =
   in
   match (d.because, d.claim) with
   | (Stated _ | Computed), _ -> (d, [])
-  | By_rule _, Atom (Holds fa) when (not d.holds) && List.mem fa e.within -> (
+  | By_rule _, Atom (Holds fa)
+    when (not d.holds)
+         && List.exists
+              (fun fa -> List.mem fa e.within)
+              (Option.to_list (with_values e fa)) -> (
       (* Met again inside its own explanation: only that nothing shows it true
          will do. *)
       try by_itself e (fun () -> why_false e d.claim)
@@ -1774,7 +1799,8 @@ and explain e (d : O.derivation) : O.derivation * O.assumption list =
   | By_rule r, claim ->
       let within = e.within in
       (match claim with
-      | Atom (Holds fa) when not d.holds -> e.within <- fa :: within
+      | Atom (Holds fa) when not d.holds ->
+          e.within <- Option.to_list (with_values e fa) @ within
       | _ -> ());
       let conditions, rests =
         Fun.protect
@@ -1832,10 +1858,13 @@ and why_false e f : O.derivation * O.assumption list =
   in
   match f with
   | Atom (Holds fa) -> (
-      if e.source.instances fa <> Some [] then raise Unexplained;
-      match Ruling_out.absent e.source fa with
-      | Some (a, rests) -> because (Ruled_out a) rests
-      | None -> raise Unexplained)
+      match with_values e fa with
+      | None -> raise Unexplained
+      | Some fa -> (
+          if e.source.instances fa <> Some [] then raise Unexplained;
+          match Ruling_out.absent e.source fa with
+          | Some (a, rests) -> because (Ruled_out a) rests
+          | None -> raise Unexplained))
   | Atom _ -> because Computed []
   | Not g -> every [ valued e g true ]
   | And gs -> (
@@ -1917,8 +1946,10 @@ and could_be e v f truth =
     when List.exists
            (fun (w : var) -> w.id = v.id)
            (List.fold_left term_vars [] fa.args) -> (
-      match (e.source.instances fa, Ruling_out.absent e.source fa) with
-      | Some known, Some (_, rests) ->
+      let fa = with_values e fa in
+      let ask of_it = Option.bind fa of_it in
+      match (ask e.source.instances, ask (Ruling_out.absent e.source), fa) with
+      | Some known, Some (_, rests), Some fa ->
           let of_one (k : fact) =
             match U.unify_all e.c.sg U.empty fa.args k.args with
             | Ok s -> U.apply s (Var v)
@@ -1927,10 +1958,15 @@ and could_be e v f truth =
           let xs = List.map of_one known in
           if List.for_all ground xs then Some (xs, rests) else None
       | _ -> None)
-  | Atom (Equal (Var w, t)), true when w.id = v.id && ground t ->
-      Some ([ t ], [])
-  | Atom (Equal (t, Var w)), true when w.id = v.id && ground t ->
-      Some ([ t ], [])
+  | Atom (Equal (a, b)), true -> (
+      match with_values e { pred = "="; args = [ a; b ] } with
+      | Some { args = [ a; b ]; _ } -> (
+          match U.unify e.c.sg U.empty a b with
+          | Ok s ->
+              let x = U.apply s (Var v) in
+              if ground x then Some ([ x ], []) else None
+          | Error _ -> Some ([], []))
+      | _ -> None)
   | Atom _, _ -> None
   | Not g, _ -> could_be e v g (not truth)
   | And gs, true | Or gs, false -> one_of gs truth
@@ -1995,12 +2031,15 @@ let explainer c : explainer =
       | _ -> None
     in
     match f with
-    | Atom (Holds fa)
-      when List.mem fa.pred c.deniable && not (List.mem fa e.within) -> (
-        match by_itself e (fun () -> shown_false fa) with
-        | Some a -> Some (by_itself e (fun () -> explain_answer e a))
-        | None -> absent fa)
-    | Atom (Holds fa) -> absent fa
+    | Atom (Holds fa) -> (
+        match with_values e fa with
+        | None -> None
+        | Some fa when List.mem fa.pred c.deniable && not (List.mem fa e.within)
+          -> (
+            match by_itself e (fun () -> shown_false fa) with
+            | Some a -> Some (by_itself e (fun () -> explain_answer e a))
+            | None -> absent fa)
+        | Some fa -> absent fa)
     | _ -> (
         match by_itself e (fun () -> decide c f) with
         | No a -> Some (explain_answer e a)
@@ -2056,7 +2095,7 @@ let solve ?strategy m (q : query) =
   | _ :: _ as faults -> Error faults
   | [] ->
       let c = make ?strategy m in
-      let root = goal c 0 (Form q.such_that) in
+      let root = goal c 0 (Form (facts_counted q.such_that)) in
       let init = start root in
       let explained = explaining m in
       Ok (answers (fun a -> explained a) root q.find (stream c [ init ]))
@@ -2071,7 +2110,7 @@ let verdict ?strategy m f =
   | [] -> (
       let c = make ?strategy m in
       let explained = explaining m in
-      match decide c f with
+      match decide c (facts_counted f) with
       | Yes a -> Ok (O.True (explained a))
       | Both (yes, no) ->
           Ok

@@ -82,6 +82,30 @@ let constraints m =
       cross m k.must_hold v)
     m.Model.theory.constraints
 
+(* Goes through the calendar a day at a time, by the lengths of the months, and
+   sees that counting days comes to the same: from the day before, from the day
+   after, and from the first. *)
+let calendar () =
+  let next (y, m, d) =
+    if Check.valid_date y m (d + 1) then (y, m, d + 1)
+    else if m < 12 then (y, m + 1, 1)
+    else (y + 1, 1, 1)
+  in
+  let first = (-401, 1, 1) and last = (2801, 1, 1) in
+  let date (y, m, d) = date y m d in
+  let rec go n day =
+    if day = last then Printf.printf "%d days, each in its place\n" n
+    else
+      let after = next day in
+      if
+        days 1 (date day) <> date after
+        || days (-1) (date after) <> date day
+        || days n (date first) <> date day
+      then Printf.printf "out of place: %s\n" (Show.term (date day))
+      else go (n + 1) after
+  in
+  go 0 first
+
 let unify a b =
   Printf.printf "%s with %s: " (Show.term a) (Show.term b);
   match Unify.unify lists.signature Unify.empty a b with
@@ -758,10 +782,16 @@ let () =
       "unsound_worked_out.logic";
       "stated_worked_out.logic";
       "misadded.logic";
+      "misread_days.logic";
+      "unsound_days.logic";
     ];
 
   section "What is known, added to (L23)";
   answer "texts/layers.logic";
+
+  section "Dates counted from others (L24)";
+  calendar ();
+  answer "texts/days.logic";
 
   section "\"For every\" in a rule's conditions (L21)";
   answer "texts/every.logic";
@@ -775,6 +805,7 @@ let () =
          else "NOT read back the same"))
     [
       "layers.logic";
+      "days.logic";
       "every.logic";
       "open_facts.logic";
       "circular_conditions.logic";

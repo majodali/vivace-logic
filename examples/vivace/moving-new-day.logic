@@ -11,4 +11,5 @@ stated:
 
 ask for any date d: moving day(d)
 ask: notice in time(the flat)
+ask for any date d: last day for notice(d)
 ask: booking stands(the removal firm)

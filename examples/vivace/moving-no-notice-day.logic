@@ -13,3 +13,4 @@ stated:
 
 ask: notice day known(the flat)
 ask: notice in time(the flat)
+ask for any date d: last day for notice(d)
