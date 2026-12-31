@@ -365,8 +365,8 @@ text is in [examples/passport.logic](../examples/passport.logic).
 - A text is parts, each with its headings at the margin and what they hold set
   in beneath: `theory NAME` (`sorts`, `constants`, `constructors`,
   `functions`, `facts`, `worked out`, `rules`, `must hold`), `known for THEORY`
-  (`things`, `stated`, `values`, `open`, `open sorts`), and `ask: FORMULA` or
-  `ask for any person x: FORMULA`, asked of what is above it.
+  (`called`, `adds to`, `things`, `stated`, `values`, `open`, `open sorts`), and
+  `ask: FORMULA` or `ask for any person x: FORMULA`, asked of what is above it.
 - Formulas: `not`, `and`, `or`, `if ... then ...`, `if and only if`, `for every
   person p: ...`, `for some person p: ...`, `true`, `false`; `=`, `!=`, `<`,
   `<=`. Values: `12`, `2027-04-20`, `"text"`.
@@ -405,7 +405,8 @@ text is in [examples/passport.logic](../examples/passport.logic).
 `vivace-logic FILE...` (`bin/main.ml`) runs texts in the notation of §13.
 
 - All files are read first. A file may speak of theories in the files before
-  it, so that a theory and what is known can be kept apart (L19).
+  it, so that a theory and what is known can be kept apart (L19), and add to what
+  is known in them (L23).
 - For each `known for`: every `must hold` is checked, then facts that are both
   true and false are listed, then each `ask` is answered. Questions beneath a
   theory with nothing known of it are asked of the theory alone.
@@ -454,8 +455,10 @@ the water, so nobody confirmed who "had a hand in" the work.
    open()` could be stated by hand, and was then true, unless a constraint said
    what open means. It is now marked, and stating it is refused (§17); the
    constraint is gone.
-3. *What is known on one day repeats what was known the day before,* and the
-   things of each sort repeat the constants.
+3. *Ruled, L23.* What was known on one day repeated what was known the day
+   before. Each later day now adds to an earlier one, and says only what is new
+   (§18): the days take 113 lines, where they took 205. The things of each sort
+   still repeat the constants, though once and not every day.
 4. *No arithmetic on dates, and no decimals.* "14 days before the opening day"
    is worked out by hand and stated; a bed 2.5 metres long is left out.
 
@@ -539,3 +542,29 @@ under `worked out:` in place of `facts:`.
    speaking, not what is known on a day.
 4. Where one is concluded for want of itself, the advice is to break the cycle,
    and not, as for others, to mark it open.
+
+## 18. As built: what is known, added to (2026-12-31)
+
+L23. `Interpretation.add` puts two together: the things of each sort, facts,
+values, and what is open. In the notation, `called:` gives what is known a name,
+and `adds to:` says which it is added to: above in the text, or in a file given
+before it.
+
+- What is filled out is checked as if it had been written whole, and each fault
+  has its line in the text that adds.
+- `Notation.Known` keeps what a text says and, beside it, all that is then known,
+  so that it is written back as it was read (R3).
+- The random properties compare what is known in two parts with the same given at
+  once, and read back texts that add to one another, up to four in a row.
+- `examples/vivace`: the garden's days, and those of the house move.
+
+**Chosen in building, open to correction.**
+
+1. A text adds to one other, for the same theory.
+2. A name is given once for each theory. Two theories may use the same one.
+3. What is said again does no harm: a thing or a fact given twice counts once.
+4. A fact denied later is both true and false, and is reported so (L9), with where
+   each came from. A value given again is refused, even the same one.
+5. What was open stays open, as closing it would be taking something back.
+6. The command checks and answers every file it is given, the earlier days as
+   well as the last, and ends with 1 where something does not hold in any.

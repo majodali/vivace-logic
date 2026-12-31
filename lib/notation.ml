@@ -9,9 +9,28 @@ open Logic
 
 type part =
   | Theory of { name : string; theory : theory }
-  | Known of { of_theory : string; known : Interpretation.t }
-      (** of a theory above it, or one given *)
+  | Known of {
+      of_theory : string;  (** a theory above it, or one given *)
+      called : string option;
+      adds_to : string option;
+          (** what is called so, known for the same theory, above it or given
+              (L23) *)
+      says : Interpretation.t;  (** what is written here *)
+      known : Interpretation.t;  (** that and all it adds to *)
+    }
   | Ask of query  (** of what is above it *)
+
+(** What is known for a theory, by itself or added to what is called so. *)
+let known_for ?called ?adds_to of_theory says =
+  let base = Option.fold ~none:Interpretation.nothing ~some:snd adds_to in
+  Known
+    {
+      of_theory;
+      called;
+      adds_to = Option.map fst adds_to;
+      says;
+      known = Interpretation.add base says;
+    }
 
 type fault = { line : int; says : string }
 
@@ -47,7 +66,9 @@ let same a b =
              k.constraint_name = l.constraint_name
              && equal (plain k.must_hold) l.must_hold)
            t.constraints u.constraints
-  | Known a, Known b -> a.of_theory = b.of_theory && a.known = b.known
+  | Known a, Known b ->
+      a.of_theory = b.of_theory && a.called = b.called && a.adds_to = b.adds_to
+      && a.says = b.says && a.known = b.known
   | Ask a, Ask b ->
       let bare (q : query) =
         let s =
@@ -198,20 +219,25 @@ let write_theory name (t : theory) =
   | [] -> []
   | lines -> "" :: lines
 
-let write_known name (k : Interpretation.t) =
+let write_known ?called ?adds_to name (k : Interpretation.t) =
+  let named title = function
+    | None -> []
+    | Some n -> [ title ^ ": " ^ Words.label n ]
+  in
   let stated (s : Interpretation.stated) =
     Show.conclusion s.fact
     ^ match s.source with None -> "" | Some from -> " from " ^ Words.text from
   in
   ("known for " ^ Words.label name)
   :: ""
-  :: (section "things"
-        (List.map
-           (fun (s, xs) ->
-             String.trim
-               (Words.sort s ^ ": "
-               ^ commas (List.map (fun x -> Show.term x) xs)))
-           k.things)
+  :: (named "called" called @ named "adds to" adds_to
+     @ section "things"
+         (List.map
+            (fun (s, xs) ->
+              String.trim
+                (Words.sort s ^ ": "
+                ^ commas (List.map (fun x -> Show.term x) xs)))
+            k.things)
      @ section "stated" (List.map stated k.facts)
      @ section "values"
          (List.map
@@ -247,13 +273,16 @@ let write ?(theories = []) parts =
                 symbols theory.signature,
                 (name, theory) :: theories,
                 false )
-          | Known { of_theory; known } ->
+          | Known { of_theory; called; adds_to; says; _ } ->
               let avoid =
                 match List.assoc_opt of_theory theories with
                 | Some t -> symbols t.signature
                 | None -> []
               in
-              (gap @ write_known of_theory known, avoid, theories, false)
+              ( gap @ write_known ?called ?adds_to of_theory says,
+                avoid,
+                theories,
+                false )
           | Ask q ->
               ( (if asked = Some true then [] else gap) @ [ write_ask avoid q ],
                 avoid,
@@ -944,7 +973,8 @@ let headings_of_theory =
     "must hold";
   ]
 
-let headings_of_known = [ "things"; "stated"; "values"; "open"; "open sorts" ]
+let headings_of_known =
+  [ "called"; "adds to"; "things"; "stated"; "values"; "open"; "open sorts" ]
 
 let section_of what headings n =
   let title, rest = labelled n in
@@ -981,6 +1011,17 @@ let listed state sections title read =
             let xs = separated r read in
             at_end r;
             xs)
+
+(** A name beside its heading, with its line. *)
+let named state sections title =
+  match find title sections with
+  | None -> None
+  | Some s ->
+      attempt state None (fun () ->
+          let label = String.trim s.inline.said in
+          if label = "" || s.lines <> [] then
+            bad s.from "%S takes one name, on the same line." title;
+          Some (label_name s.from label, s.from))
 
 let a_sort_name r =
   match sort r with
@@ -1083,7 +1124,8 @@ let theory state sections =
   in
   ({ signature; rules; constraints }, !places, declared)
 
-let known state (t : theory) sections : Interpretation.t * _ =
+(** What one text says is known, by itself. *)
+let known_here state (t : theory) sections : Interpretation.t * _ =
   let on n = reader t.signature [] n.at (tokens n) in
   let places = ref [] in
   let place at what = places := (what, at) :: !places in
@@ -1146,6 +1188,50 @@ let checked state line places faults =
       state.faults <- { line; says = Check.show f } :: state.faults)
     faults
 
+(** What a text adds to; [None] where it adds to nothing, or to what is not
+    there or has faults of its own. *)
+let base_of state earlier of_theory = function
+  | None -> None
+  | Some (name, at) -> (
+      match List.assoc_opt (of_theory, name) earlier with
+      | Some k -> k
+      | None ->
+          let here, elsewhere =
+            List.partition (fun ((t, _), _) -> t = of_theory) earlier
+          in
+          let names =
+            List.sort_uniq compare (List.map (fun ((_, n), _) -> n) here)
+          in
+          let hint =
+            match List.find_opt (fun ((_, n), _) -> n = name) elsewhere with
+            | Some ((t, _), _) ->
+                Printf.sprintf " What is called so is known for %s."
+                  (Words.label t)
+            | None -> did_you_mean name names
+          in
+          attempt state None (fun () ->
+              bad at "nothing known for %s is called %s, above or given.%s"
+                (Words.label of_theory) (Words.label name) hint))
+
+(** The values that a text gives, of what has one already in what it adds to. *)
+let given_again state places (base : Interpretation.t) (says : Interpretation.t)
+    =
+  List.iter
+    (fun (v : Interpretation.function_value) ->
+      let same (w : Interpretation.function_value) =
+        w.func = v.func && w.args = v.args
+      in
+      match List.find_opt same base.values with
+      | None -> ()
+      | Some w ->
+          let what = "the value of " ^ Show.term (Apply (v.func, v.args)) in
+          attempt state () (fun () ->
+              bad (List.assoc what places)
+                "%s is %s already, in what this adds to, which can be added to \
+                 and not changed."
+                what (Show.term w.is)))
+    says.values
+
 let after prefix s =
   if String.starts_with ~prefix s then
     let n = String.length prefix in
@@ -1159,8 +1245,9 @@ let is_part n =
        [ "theory "; "known for "; "ask:"; "ask " ]
 
 (** The parts of a text, in order, or everything found wrong with it.
-    [theories]: those it may speak of and does not hold. *)
-let read ?(theories = []) text =
+    [theories]: those it may speak of and does not hold; [known]: what it may
+    add to, each by its theory and what it is called. *)
+let read ?(theories = []) ?(known = []) text =
   let state = { faults = [] } in
   let sections what headings nodes =
     let read n = attempt state [] (fun () -> [ section_of what headings n ]) in
@@ -1183,6 +1270,8 @@ let read ?(theories = []) text =
           bad (List.hd n.below).at
             "nothing is set in beneath this: the headings begin at the margin.")
   in
+  (* What was found faulty has [None]: what speaks of it says nothing more. *)
+  let earlier = ref (List.map (fun (which, k) -> (which, Some k)) known) in
   let rec go theories (sg : theory option) acc = function
     | [] -> List.rev acc
     | n :: rest -> (
@@ -1223,15 +1312,39 @@ let read ?(theories = []) text =
             | Some None -> go theories None acc rest
             | Some (Some theory) ->
                 let before = List.length state.faults in
-                let known, places =
-                  known state theory
-                    (sections "what is known" headings_of_known nodes)
+                let sections =
+                  sections "what is known" headings_of_known nodes
+                in
+                let called = named state sections "called" in
+                let adds_to = named state sections "adds to" in
+                let says, places = known_here state theory sections in
+                let base = base_of state !earlier of_theory adds_to in
+                Option.iter (fun b -> given_again state places b says) base;
+                let known =
+                  Interpretation.(add (Option.value ~default:nothing base) says)
                 in
                 if List.length state.faults = before then
-                  checked state n.at places
-                    (Check.interpretation theory.signature known);
+                  if adds_to = None || base <> None then
+                    checked state n.at places
+                      (Check.interpretation theory.signature known);
+                Option.iter
+                  (fun (name, at) ->
+                    if List.mem_assoc (of_theory, name) !earlier then
+                      attempt state () (fun () ->
+                          bad at "something known for %s is called %s already."
+                            (Words.label of_theory) (Words.label name));
+                    let sound =
+                      List.length state.faults = before
+                      && (adds_to = None || base <> None)
+                    in
+                    earlier :=
+                      ((of_theory, name), if sound then Some known else None)
+                      :: !earlier)
+                  called;
+                let called = Option.map fst called
+                and adds_to = Option.map fst adds_to in
                 go theories (Some theory)
-                  (Known { of_theory; known } :: acc)
+                  (Known { of_theory; called; adds_to; says; known } :: acc)
                   rest)
         | _, _, Some _ when is_part n -> (
             match sg with

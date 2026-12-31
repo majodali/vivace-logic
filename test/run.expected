@@ -1189,7 +1189,7 @@ misread_known.logic:
 line 11: after "from" comes where it is from, in quotes.
 line 12: what is known has no conditions; a rule is in the theory.
 line 13: what " opens is not closed on its line.
-line 15: "opn" is not a heading of what is known, which are: things, stated, values, open, open sorts.
+line 15: "opn" is not a heading of what is known, which are: called, adds to, things, stated, values, open, open sorts.
 
 misnamed.logic:
 line 2: date is built in, and is not declared or listed. For a sort of your own of that name, write `date`.
@@ -1232,6 +1232,52 @@ stated_worked_out.logic:
 line 16: the interpretation: "ready" is marked open, and is only worked out: it holds where the rules show it, and nowhere else. Mark open what its rules read, where that is not all known.
 line 21: the stated fact ready(south): "ready" is only worked out, by the rules of the theory, and is not stated. State what it follows from; or, if it may be stated too, list it in the theory under "facts".
 line 22: the stated fact open(): "open" is only worked out, by the rules of the theory, and is not stated. State what it follows from; or, if it may be stated too, list it in the theory under "facts".
+
+misadded.logic:
+line 28: nothing known for work is called Munday, above or given. Is Monday meant?
+line 31: nothing known for rest is called Monday, above or given. What is called so is known for work.
+line 36: the value of done by(dig) is ana already, in what this adds to, which can be added to and not changed.
+line 39: "called" takes one name, on the same line.
+line 40: "adds to" takes one name, on the same line.
+line 47: what is known has no conditions; a rule is in the theory.
+line 53: nobody is not a constant of the theory, nor a variable here. Variables are declared: "for any person x:" above rules, or "for every person x:" in a formula.
+line 58: something known for work is called Monday already.
+
+== What is known, added to (L23) ==
+
+waits(t)
+answer: t = dig
+end: searched everything
+
+waits(t)
+answer: t = dig
+end: searched everything
+
+away(ben)
+FALSE
+  false: away(ben) (not derivable)
+  resting on: every true "away" is known
+search agrees
+
+away(ben)
+UNKNOWN
+  "away" is open: what is not stated or derived of it is not known
+search agrees
+
+away(ana)
+CONTRADICTION over away(ana)
+  for:
+    true: away(ana) (stated: ana)
+  against:
+    false: away(ana) (stated: ana, back again)
+search agrees
+
+waits(dig)
+TRUE
+  true: waits(dig) (by rule "a task waits", with p = ana, t = dig)
+    true: done by(dig) = ana (worked out)
+    true: away(ana) (stated: ana)
+search agrees
 
 == "For every" in a rule's conditions (L21) ==
 
@@ -1439,6 +1485,8 @@ FALSE
   resting on: every true "goes" is known; every true "packs" is known; every person is listed
 search agrees
 
+layers.logic: read back the same
+
 every.logic: read back the same
 
 open_facts.logic: read back the same
@@ -1464,4 +1512,4 @@ fault: the value of north: "north" is a constructor: it builds a thing of its ow
 dug(b)
 fault: the formula: b is free: a formula here says what it is about.
 
-derivations confirmed by the checker: 367, with 32 steps taken on trust
+derivations confirmed by the checker: 375, with 32 steps taken on trust

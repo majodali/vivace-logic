@@ -28,6 +28,41 @@ let known ?(opens = true) ?(more = []) case =
     (List.sort_uniq compare (case.facts @ more)
     |> List.map (fun (f : fact) -> stated f.pred f.args))
 
+(** What is known in two parts, the second to be added to the first (L23):
+    [later] says, by their place, what the first is to go without. A fact waits
+    for the things it speaks of. *)
+let in_two later (k : Interpretation.t) =
+  let split xs =
+    let xs = List.mapi (fun i x -> (later i, x)) xs in
+    let part which =
+      List.filter_map (fun (l, x) -> if l = which then Some x else None) xs
+    in
+    (part false, part true)
+  in
+  let things = List.map (fun (s, xs) -> (s, split xs)) k.things in
+  let new_things = List.concat_map (fun (_, (_, xs)) -> xs) things in
+  let facts, new_facts = split k.facts in
+  let facts, waiting =
+    List.partition
+      (fun (s : Interpretation.stated) ->
+        not (List.exists (fun t -> List.mem t new_things) s.fact.about.args))
+      facts
+  in
+  let open_preds, new_open_preds = split k.open_preds in
+  let some = List.filter (fun (_, xs) -> xs <> []) in
+  ( {
+      k with
+      things = List.map (fun (s, (xs, _)) -> (s, xs)) things;
+      facts;
+      open_preds;
+    },
+    {
+      Interpretation.nothing with
+      things = some (List.map (fun (s, (_, xs)) -> (s, xs)) things);
+      facts = waiting @ new_facts;
+      open_preds = new_open_preds;
+    } )
+
 (** {1 Chance} *)
 
 type chance = Random.State.t

@@ -679,9 +679,7 @@ let () =
   let written name theory known asks =
     let parts =
       Notation.Theory { name; theory }
-      :: List.map
-           (fun known -> Notation.Known { of_theory = name; known })
-           known
+      :: List.map (Notation.known_for name) known
       @ List.map (fun q -> Notation.Ask q) asks
     in
     let text = Notation.write parts in
@@ -759,7 +757,11 @@ let () =
       "unsound_conditions.logic";
       "unsound_worked_out.logic";
       "stated_worked_out.logic";
+      "misadded.logic";
     ];
+
+  section "What is known, added to (L23)";
+  answer "texts/layers.logic";
 
   section "\"For every\" in a rule's conditions (L21)";
   answer "texts/every.logic";
@@ -771,7 +773,12 @@ let () =
         (if List.equal Notation.same parts (read (Notation.write parts)) then
            "read back the same"
          else "NOT read back the same"))
-    [ "every.logic"; "open_facts.logic"; "circular_conditions.logic" ];
+    [
+      "layers.logic";
+      "every.logic";
+      "open_facts.logic";
+      "circular_conditions.logic";
+    ];
   let m =
     match read (file "texts/every.logic") with
     | Theory { theory; _ } :: Known { known; _ } :: _ -> build theory known

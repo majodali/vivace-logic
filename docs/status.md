@@ -66,6 +66,7 @@ The rulings are in [decisions.md](decisions.md). In short:
 | L20 | A defined relationship with `vivace-mathematics`: apart, one table of words, borrowing by copy ([mathematics.md](mathematics.md)) |
 | L21 | A rule's condition may be a "for every" or "for some", in brackets |
 | L22 | A theory may mark a fact as only worked out: it is never stated |
+| L23 | What is known may add to what was known before; nothing is withdrawn |
 
 The maintainer accepted the five design choices of the types (rules apart
 from constraints; bound variables as positions; `remember` in the strategy;
@@ -77,7 +78,7 @@ that further work will validate them.
 | File | Holds |
 |---|---|
 | `lib/logic.ml` | The logic model: sorts, values, symbols (constructor or function), terms, formulas, rules, constraints, theories, queries. Bound variables are positions (locally nameless). `forall` and `exists` build with named binders; `equal` ignores bound names; `instantiate`, `substitute`, `free_vars` |
-| `lib/interpretation.ml` | What an application knows: listed things per sort, stated facts (positive or negative), function values, open sorts and predicates |
+| `lib/interpretation.ml` | What an application knows: listed things per sort, stated facts (positive or negative), function values, open sorts and predicates; and adding what is known to what was known before |
 | `lib/strategy.ml` | The adjunct strategy model: order (depth-first, breadth-first, iterative deepening), limits, `remember`; the default for yes-or-no questions |
 | `lib/outcome.ml` | Results: derivations (stated, by rule, worked out, not derivable, ruled out rule by rule, from parts, instance, every instance), answers with bindings and assumptions, lazy answer streams, verdicts (true, false, contradiction, unknown with reasons) |
 | `lib/check.ml` | The sort checker (R1) for signatures, theories, interpretations, closed formulas and queries |
@@ -94,7 +95,7 @@ that further work will validate them.
 | `test/cases.ml` | The six acceptance cases of requirements §5, a broken theory, and cases found in review |
 | `test/run.ml`, `test/run.expected` | Runs them; the output is pinned |
 | `test/generate.ml` | Random cases, and making a failing one smaller (L16) |
-| `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; a rule with "for every" answers as the same rules written out without it; marking what is only worked out changes no answer; unification; the notation is read back the same |
+| `test/properties.ml` | Properties of every theory, tried on them: search, its strategies and evaluation agree; the checker confirms; transformations keep meaning; what is open is not guessed; an answer rests on all it needs; contradictions are contained; dates come out as if gone through; a rule with "for every" answers as the same rules written out without it; marking what is only worked out changes no answer; what is known in parts comes to the same as at once; unification; the notation is read back the same |
 | `test/command.t` | The command, run; its output is pinned |
 | `examples/vivace/` | Vivace's waiting cases, over data from its trials; requirements §15 |
 | `examples/passport.logic`, `test/texts/` | A theory as text, with what is known and two questions; texts with faults |
@@ -157,10 +158,10 @@ transformations (R12 to R14). Requirements §9 to §12 say how each was built
 and what was chosen; all of it is open to correction.
 
 1. **Meta-rules** (L14), the first when a case needs it.
-2. **What Vivace's cases asked for** (requirements §15): what is known in
-   layers; arithmetic on dates. Each needs a ruling. "For every" in a rule's
-   conditions (L21, §16 there) and facts that are only worked out (L22, §17) are
-   built.
+2. **What Vivace's cases asked for** (requirements §15): arithmetic on dates, and
+   decimals. These need a ruling. "For every" in a rule's conditions (L21, §16
+   there), facts that are only worked out (L22, §17) and what is known on one day
+   added to another's (L23, §18) are built.
 3. **Search order.** Read a goal with few answers before one with many, so that
    an empty one ends a branch at once.
 4. **Sentences** for predicates in the notation (L17). Vivace's cases are

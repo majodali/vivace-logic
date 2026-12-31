@@ -7,7 +7,8 @@ module O = Outcome
 let usage =
   "vivace-logic [--why] [--most N] [--steps N] FILE...\n\n\
    Reads theories, what is known, and questions; checks what must hold, and\n\
-   answers what is asked. A file may speak of theories in the files before it.\n"
+   answers what is asked. A file may speak of theories in the files before it,\n\
+   and add to what is known in them.\n"
 
 let endings =
   "\n\
@@ -165,10 +166,6 @@ let ask m (q : Logic.query) =
       in
       go 0 (sound (Search.solve ~strategy:(strategy ()) m q))
 
-let nothing_known =
-  Interpretation.
-    { things = []; facts = []; values = []; open_sorts = []; open_preds = [] }
-
 (** The parts of one file, in order. A question is asked of what is above it. *)
 let run file theories parts =
   let start name theory known =
@@ -193,18 +190,26 @@ let run file theories parts =
     | [] -> theories
     | Notation.Theory { name; theory } :: rest ->
         go ((name, theory) :: theories) (Some (name, theory)) None rest
-    | Known { of_theory; known } :: rest ->
+    | Known { of_theory; called; adds_to; known; _ } :: rest ->
         let theory = theory_of of_theory theories in
+        let name =
+          let label = Option.fold ~none:"" in
+          of_theory
+          ^ label ~some:(fun n -> ": " ^ Words.label n) called
+          ^ label ~some:(fun n -> ", added to " ^ Words.label n) adds_to
+        in
         go theories
           (Some (of_theory, theory))
-          (Some (start of_theory theory known))
+          (Some (start name theory known))
           rest
     | Ask q :: rest ->
         let m =
           match (model, above) with
           | Some m, _ -> m
           | None, Some (name, theory) ->
-              start (name ^ ", with nothing known") theory nothing_known
+              start
+                (name ^ ", with nothing known")
+                theory Interpretation.nothing
           | None, None -> failwith "a question of nothing"
         in
         ask m q;
@@ -236,13 +241,13 @@ let () =
     Arg.usage options usage;
     exit 2);
   (* All are read before any is run, so that a fault is told at once. *)
-  let read theories file =
+  let read (theories, known) file =
     match In_channel.with_open_bin file In_channel.input_all with
     | exception Sys_error says ->
         prerr_endline says;
         Error ()
     | text -> (
-        match Notation.read ~theories text with
+        match Notation.read ~theories ~known text with
         | Ok parts -> Ok parts
         | Error faults ->
             List.iter
@@ -257,15 +262,26 @@ let () =
         | Notation.Theory { name; theory } -> Some (name, theory) | _ -> None)
       parts
   in
-  let rec read_all theories = function
+  let known_in parts =
+    List.filter_map
+      (function
+        | Notation.Known { of_theory; called = Some name; known; _ } ->
+            Some ((of_theory, name), known)
+        | _ -> None)
+      parts
+  in
+  let rec read_all ((theories, known) as before) = function
     | [] -> []
     | file :: rest -> (
-        match read theories file with
+        match read before file with
         | Error () -> exit 2
         | Ok parts ->
-            (file, parts) :: read_all (theories_in parts @ theories) rest)
+            (file, parts)
+            :: read_all
+                 (theories_in parts @ theories, known_in parts @ known)
+                 rest)
   in
-  let texts = read_all [] (List.rev !files) in
+  let texts = read_all ([], []) (List.rev !files) in
   let several = List.length texts > 1 in
   ignore
     (List.fold_left

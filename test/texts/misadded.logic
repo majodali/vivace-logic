@@ -1,0 +1,60 @@
+# What cannot be added.
+theory work
+sorts: person, task
+constants:
+  person: ana, ben
+  task: dig
+functions:
+  done by(task): person
+facts:
+  away(person)
+
+theory rest
+sorts: person
+constants:
+  person: ana
+facts:
+  sleeps(person)
+
+known for work
+called: Monday
+things:
+  person: ana, ben
+  task: dig
+values:
+  done by(dig) = ana
+
+known for work
+adds to: Munday
+
+known for rest
+adds to: Monday
+
+known for work
+adds to: Monday
+values:
+  done by(dig) = ben
+
+known for work
+called:
+adds to:
+  Monday
+
+known for work
+called: Friday
+adds to: Monday
+stated:
+  away(ben) if away(ana)
+
+# Of what adds to a faulty text, nothing is said until that is put right.
+known for work
+adds to: Friday
+stated:
+  away(nobody)
+  away(ben)
+
+# Two of one name: which is meant?
+known for work
+called: Monday
+things:
+  person: ben

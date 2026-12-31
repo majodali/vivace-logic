@@ -266,6 +266,34 @@ let marking_changes_nothing case m =
         e || s)
       case
 
+(** What is known part by part comes to the same as all at once (L23), though
+    things and facts are then in another order. *)
+let parts_come_to_the_same case m =
+  let whole = known case in
+  let base, more = in_two (fun i -> i mod 2 = 1) whole in
+  let all = Interpretation.add base more in
+  let sorted (k : Interpretation.t) =
+    ( List.map (fun (s, xs) -> (s, List.sort compare xs)) k.things,
+      List.sort compare k.facts,
+      List.sort compare k.open_preds )
+  in
+  if sorted all <> sorted whole then fails "what is known is not the same";
+  if all = whole then 0
+  else
+    let m' = ok (Model.build (theory case) all) in
+    count
+      (fun f ->
+        let compare who ask same =
+          let v = ask m f and v' = ask m' f in
+          if not (same v v') then differ f (who, v) ("part by part", v')
+        in
+        compare "evaluation" evaluate (fun v v' -> said v = said v');
+        (* In another order, search may come to its limit in one and not in the
+           other. *)
+        compare "search" (fun m f -> search m f) agree;
+        said (evaluate m f) <> Unknown)
+      case
+
 (** Every instance of the rules over what is listed. *)
 let instances case =
   List.concat_map
@@ -501,6 +529,10 @@ let of_people =
       {
         name = "marking what is worked out changes nothing";
         holds_of = marking_changes_nothing;
+      };
+      {
+        name = "what is known part by part comes to the same";
+        holds_of = parts_come_to_the_same;
       };
       {
         name = "contradictions are contained";
@@ -743,7 +775,20 @@ let renamed r case =
     asks = List.map formula case.asks;
   }
 
-let parts_of case =
+(** What is known, in one text, or in several that add to one another. *)
+let known_in_parts r of_theory known =
+  let rec go names adds_to known =
+    match names with
+    | called :: names when one_in r 2 ->
+        let here, more = in_two (fun _ -> one_in r 3) known in
+        let base = Option.fold ~none:Interpretation.nothing ~some:snd adds_to in
+        Notation.known_for ~called ?adds_to of_theory here
+        :: go names (Some (called, Interpretation.add base here)) more
+    | _ -> [ Notation.known_for ?adds_to of_theory known ]
+  in
+  go [ "Monday"; "a: b"; "for any" ] None known
+
+let parts_of ~known_as case =
   let constraints =
     List.filteri (fun i _ -> i < 4) (List.rev case.asks)
     |> List.mapi (fun i f ->
@@ -778,9 +823,9 @@ let parts_of case =
   in
   Notation.Theory
     { name = "for any: 1"; theory = { (theory case) with constraints } }
-  :: Known { of_theory = "for any: 1"; known }
-  :: List.map (fun f -> Notation.Ask { find = []; such_that = f }) case.asks
-  @ queries
+  :: (known_as "for any: 1" known
+     @ List.map (fun f -> Notation.Ask { find = []; such_that = f }) case.asks
+     @ queries)
 
 let read_back parts text =
   match Notation.read text with
@@ -819,7 +864,7 @@ let notation r =
   in
   let case = if one_in r 4 then case else renamed r case in
   let case = if one_in r 2 then case else marked case in
-  let parts = parts_of case in
+  let parts = parts_of ~known_as:(known_in_parts r) case in
   match
     Check.theory
       (match parts with Theory t :: _ -> t.theory | _ -> assert false)

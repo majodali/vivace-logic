@@ -163,7 +163,8 @@ What cannot be read, or used:
   vivace-logic [--why] [--most N] [--steps N] FILE...
   
   Reads theories, what is known, and questions; checks what must hold, and
-  answers what is asked. A file may speak of theories in the files before it.
+  answers what is asked. A file may speak of theories in the files before it,
+  and add to what is known in them.
   
   Ends with 0; with 1 where something that must hold does not, or a fact is
   both true and false; with 2 where a file cannot be read or used.
@@ -194,7 +195,7 @@ beds sown:
   
   garden-2027-03-22.logic:
   
-  == garden ==
+  == garden: 22 March ==
   
   must hold:
     the confirmer is not the finisher: holds
@@ -225,21 +226,25 @@ beds sown:
 
 That it is open, stated by hand (F21):
 
-  $ vivace-logic garden.logic garden-claimed.logic
-  garden-claimed.logic:34: the stated fact garden open(): "garden open" is only worked out, by the rules of the theory, and is not stated. State what it follows from; or, if it may be stated too, list it in the theory under "facts".
+  $ vivace-logic garden.logic garden-2027-03-22.logic garden-claimed.logic
+  garden-claimed.logic:8: the stated fact garden open(): "garden open" is only worked out, by the rules of the theory, and is not stated. State what it follows from; or, if it may be stated too, list it in the theory under "facts".
+  [2]
+
+Each later day says only what is new, and is given after the days it adds to
+(L23). Without them:
+
+  $ vivace-logic garden.logic garden-2027-04-07.logic
+  garden-2027-04-07.logic:6: nothing known for garden is called 22 March, above or given.
   [2]
 
 "The confirmer is not the finisher" (F15), broken by Ana, and then met by Ben:
 
-  $ vivace-logic garden.logic garden-2027-04-07.logic
-  
-  garden.logic:
-  
-  read: theory garden. Nothing is known or asked in it.
-  
+  $ vivace-logic garden.logic garden-2027-03-22.logic garden-2027-04-07.logic > $TMPDIR/out
+  [1]
+  $ sed -n '/^garden-2027-04-07/,$p' $TMPDIR/out
   garden-2027-04-07.logic:
   
-  == garden ==
+  == garden: 7 April, added to 22 March ==
   
   must hold:
     the confirmer is not the finisher: DOES NOT HOLD
@@ -277,10 +282,9 @@ That it is open, stated by hand (F21):
   ask for any person p: checked by(opening the garden, p)
     none
   
-  confirmed by the checker: 8 (resting in part on a search having covered everything: 6)
-  [1]
+  confirmed by the checker: 19 (resting in part on a search having covered everything: 12)
 
-  $ vivace-logic garden.logic garden-2027-04-08.logic | sed -n '/^ask for/,$p'
+  $ vivace-logic garden.logic garden-2027-03-22.logic garden-2027-04-07.logic garden-2027-04-08.logic | sed -n '/ 8 April/,$p' | sed -n '/^ask for/,$p'
   ask for any person p: checked by(opening the garden, p)
     p = Ben
     no others
@@ -288,19 +292,14 @@ That it is open, stated by hand (F21):
   ask for any person p: checked by(opening the garden, p) and not had a hand in(p, opening the garden)
     none
   
-  confirmed by the checker: 9 (resting in part on a search having covered everything: 6)
+  confirmed by the checker: 28 (resting in part on a search having covered everything: 18)
 
 "At most one" (H7), where a new day replaces the old, and what follows from it:
 
-  $ vivace-logic moving.logic moving-new-day.logic
-  
-  moving.logic:
-  
-  read: theory moving. Nothing is known or asked in it.
-  
+  $ vivace-logic moving.logic moving-no-notice-day.logic moving-new-day.logic | sed -n '/^moving-new-day/,$p'
   moving-new-day.logic:
   
-  == moving ==
+  == moving: the new day, added to the letter sent ==
   
   must hold:
     one moving day: holds
@@ -339,19 +338,16 @@ That it is open, stated by hand (F21):
                   true: 2027-03-02 < 2027-05-10 (worked out)
       resting on: every true "booked" is known; every true "day recorded" is known
   
-  confirmed by the checker: 5 (resting in part on a search having covered everything: 2)
+  confirmed by the checker: 9 (resting in part on a search having covered everything: 4)
 
 Two days recorded at once:
 
-  $ vivace-logic moving.logic moving-two-days.logic
-  
-  moving.logic:
-  
-  read: theory moving. Nothing is known or asked in it.
-  
+  $ vivace-logic moving.logic moving-no-notice-day.logic moving-new-day.logic moving-two-days.logic > $TMPDIR/out
+  [1]
+  $ sed -n '/^moving-two-days/,$p' $TMPDIR/out
   moving-two-days.logic:
   
-  == moving ==
+  == moving, added to the new day ==
   
   must hold:
     one moving day: DOES NOT HOLD
@@ -389,8 +385,7 @@ Two days recorded at once:
     d = 2027-06-26
     no others
   
-  confirmed by the checker: 4 (resting in part on a search having covered everything: 1)
-  [1]
+  confirmed by the checker: 13 (resting in part on a search having covered everything: 5)
 
 A letter sent, and no day recorded: that the day is known is worked out, and
 does not come with the work (F21):
@@ -403,7 +398,7 @@ does not come with the work (F21):
   
   moving-no-notice-day.logic:
   
-  == moving ==
+  == moving: the letter sent ==
   
   must hold:
     one moving day: holds

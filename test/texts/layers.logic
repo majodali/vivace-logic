@@ -1,0 +1,62 @@
+# What is known, added to from one text to the next (L23).
+theory work
+sorts: person, task
+constants:
+  person: ana, ben
+  task: dig, sow
+functions:
+  done by(task): person
+facts:
+  away(person)
+  asked(person, task)
+worked out:
+  waits(task)
+rules:
+  for any person p and task t:
+    a task waits: waits(t) if done by(t) = p and away(p)
+
+known for work
+called: Monday
+things:
+  person: ana
+  task: dig
+stated:
+  away(ana) from "ana"
+values:
+  done by(dig) = ana
+ask for any task t: waits(t)
+
+# A new person and task. What is said again does no harm.
+known for work
+called: `Tuesday: noon`
+adds to: Monday
+things:
+  person: ana, ben
+  task: sow
+stated:
+  away(ana) from "ana"
+  away(ana) from "ben"
+values:
+  done by(sow) = ben
+ask for any task t: waits(t)
+ask: away(ben)
+
+# Not known any more whether others are away.
+known for work
+called: Wednesday
+adds to: `Tuesday: noon`
+open:
+  away
+ask: away(ben)
+
+# Nothing is taken back: this is said both ways.
+known for work
+adds to: `Tuesday: noon`
+stated:
+  not away(ana) from "ana, back again"
+ask: away(ana)
+
+# Nothing is added: only more is asked.
+known for work
+adds to: Monday
+ask: waits(dig)

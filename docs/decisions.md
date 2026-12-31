@@ -181,3 +181,13 @@ line. Chosen over refusing it for whatever a rule concludes, since some facts
 are rightly both (`sown(South Bed)` stated, `sown(North Bed)` following from its
 day), and over leaving it to a constraint, which catches it only where someone
 thought to write one (F21).
+
+## L23. What is known may add to what was known before (2026-12-31)
+
+What is known is given a name, `called: 22 March`, and a later text for the same
+theory `adds to: 22 March` and says only what is new. It is filled out before
+anything is checked, so what facts and rules mean stays as it was. Nothing is
+withdrawn or replaced: in Vivace's trials nothing was, from one day to the next,
+and it would need a ruling on which day prevails. Chosen over that, and over
+writing each day whole, in which 33 of the garden's 34 lines for one day repeat
+the day before.
